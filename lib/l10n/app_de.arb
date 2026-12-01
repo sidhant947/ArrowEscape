@@ -57,6 +57,8 @@
   "settingsTitle": "EINSTELLUNGEN",
   "themeSectionTitle": "DESIGN & BENUTZERDEFINIERTER SKIN",
   "preferencesSectionTitle": "EINSTELLUNGEN",
+  "languageSectionTitle": "SPRACHE",
+  "languageSystem": "SYSTEMSTANDARD",
   "prefHapticsTitle": "HAPTISCHES FEEDBACK",
   "prefHapticsDesc": "Vibration bei Pfeiltipps, Zügen und Kollisionen",
   "prefInfiniteLivesTitle": "UNENDLICHE LEBEN",

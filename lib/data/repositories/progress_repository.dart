@@ -19,6 +19,7 @@ class ProgressRepository extends ChangeNotifier {
   bool _hapticsEnabled = true;
   bool _heartRemover = false;
   bool _assistMode = false;
+  String? _localeCode;
 
   final Map<int, LevelResult> _levelResults = {};
 
@@ -33,6 +34,7 @@ class ProgressRepository extends ChangeNotifier {
   bool get hapticsEnabled => _hapticsEnabled;
   bool get heartRemover => _heartRemover;
   bool get assistMode => _assistMode;
+  String? get localeCode => _localeCode;
 
   int getStarsForLevel(int level) => _levelResults[level]?.stars ?? 0;
 
@@ -66,6 +68,7 @@ class ProgressRepository extends ChangeNotifier {
     _hapticsEnabled = _box.get('hapticsEnabled', defaultValue: true);
     _heartRemover = _box.get('heartRemover', defaultValue: false);
     _assistMode = _box.get('assistMode', defaultValue: false);
+    _localeCode = _box.get('localeCode');
     AudioHapticHelper.hapticsEnabled = _hapticsEnabled;
 
     for (final key in _resultsBox.keys) {
@@ -93,6 +96,7 @@ class ProgressRepository extends ChangeNotifier {
       'hapticsEnabled': _hapticsEnabled,
       'heartRemover': _heartRemover,
       'assistMode': _assistMode,
+      'localeCode': _localeCode,
     });
 
     for (final entry in _levelResults.entries) {
@@ -102,6 +106,12 @@ class ProgressRepository extends ChangeNotifier {
 
   Future<void> setTheme(GameTheme theme) async {
     _selectedTheme = theme;
+    await _save();
+    notifyListeners();
+  }
+
+  Future<void> setLocale(String? code) async {
+    _localeCode = code;
     await _save();
     notifyListeners();
   }

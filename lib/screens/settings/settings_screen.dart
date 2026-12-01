@@ -194,6 +194,60 @@ class SettingsScreen extends ConsumerWidget {
                 accentColor: themeColors.accentColor,
                 themeColors: themeColors,
               ),
+              const SizedBox(height: 24),
+              Text(
+                l10n.languageSectionTitle,
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  color: themeColors.textSecondary,
+                  letterSpacing: 1.5,
+                ),
+              ),
+              const SizedBox(height: 16),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                decoration: BoxDecoration(
+                  color: themeColors.surface,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: themeColors.surfaceLight, width: 1.5),
+                ),
+                child: DropdownButtonHideUnderline(
+                  child: DropdownButton<String?>(
+                    value: progress.localeCode,
+                    dropdownColor: themeColors.surface,
+                    icon: Icon(Icons.arrow_drop_down, color: themeColors.accentColor),
+                    items: [
+                      DropdownMenuItem<String?>(
+                        value: null,
+                        child: Text(
+                          l10n.languageSystem,
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: themeColors.textPrimary,
+                          ),
+                        ),
+                      ),
+                      for (final supported in AppLocalizations.supportedLocales)
+                        DropdownMenuItem<String?>(
+                          value: supported.languageCode,
+                          child: Text(
+                            supported.languageCode.toUpperCase(),
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                              color: themeColors.textPrimary,
+                            ),
+                          ),
+                        ),
+                    ],
+                    onChanged: (String? value) {
+                      ref.read(progressRepositoryProvider).setLocale(value);
+                    },
+                  ),
+                ),
+              ),
             ],
           ),
         ),

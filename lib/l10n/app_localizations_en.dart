@@ -151,6 +151,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get preferencesSectionTitle => 'PREFERENCES';
 
   @override
+  String get languageSectionTitle => 'LANGUAGE';
+
+  @override
+  String get languageSystem => 'SYSTEM DEFAULT';
+
+  @override
   String get prefHapticsTitle => 'HAPTIC FEEDBACK';
 
   @override

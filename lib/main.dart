@@ -1,3 +1,5 @@
+import 'package:flutter_localizations/flutter_localizations.dart'
+    hide GlobalMaterialLocalizations;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -14,14 +16,14 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   AudioHapticHelper.init();
 
-  await SystemChrome.setPreferredOrientations([
-    DeviceOrientation.portraitUp,
-  ]);
+  await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
 
-  SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
-    statusBarColor: Colors.transparent,
-    statusBarIconBrightness: Brightness.dark,
-  ));
+  SystemChrome.setSystemUIOverlayStyle(
+    const SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness: Brightness.dark,
+    ),
+  );
 
   await Hive.initFlutter();
 
@@ -46,29 +48,48 @@ class ArrowPuzzleApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final progressRepo = ref.watch(progressRepositoryProvider);
     final themeColors = AppThemes.getThemeColors(progressRepo.selectedTheme);
+    final selectedLocale = progressRepo.localeCode;
 
-    SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle(
-      statusBarColor: Colors.transparent,
-      statusBarIconBrightness: themeColors.isLight ? Brightness.dark : Brightness.light,
-    ));
+    SystemChrome.setSystemUIOverlayStyle(
+      SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: themeColors.isLight
+            ? Brightness.dark
+            : Brightness.light,
+      ),
+    );
 
     return MaterialApp(
       onGenerateTitle: (context) => AppLocalizations.of(context)!.appTitle,
       debugShowCheckedModeBanner: false,
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
+      locale: selectedLocale == null ? null : Locale(selectedLocale),
+      localeResolutionCallback: (locale, supported) {
+        for (final candidate in supported) {
+          if (candidate.languageCode == locale?.languageCode) return candidate;
+        }
+        return const Locale('en');
+      },
       theme: ThemeData(
         useMaterial3: true,
         brightness: themeColors.isLight ? Brightness.light : Brightness.dark,
         scaffoldBackgroundColor: themeColors.background,
         fontFamily: 'BebasNeue',
       ),
+      localizationsDelegates: [
+        ...AppLocalizations.localizationsDelegates,
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
       home: const HomeScreen(),
     );
   }
 }
 
-final progressRepositoryProvider = ChangeNotifierProvider<ProgressRepository>((ref) {
+final progressRepositoryProvider = ChangeNotifierProvider<ProgressRepository>((
+  ref,
+) {
   throw UnimplementedError('Must be overridden');
 });
 

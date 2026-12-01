@@ -57,6 +57,8 @@
   "settingsTitle": "SETTINGS",
   "themeSectionTitle": "THEME & CUSTOM SKIN",
   "preferencesSectionTitle": "PREFERENCES",
+  "languageSectionTitle": "LANGUAGE",
+  "languageSystem": "SYSTEM DEFAULT",
   "prefHapticsTitle": "HAPTIC FEEDBACK",
   "prefHapticsDesc": "Vibrate on arrow taps, moves, and collisions",
   "prefInfiniteLivesTitle": "INFINITE LIVES",

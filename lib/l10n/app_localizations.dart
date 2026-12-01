@@ -94,8 +94,8 @@ abstract class AppLocalizations {
 
   /// A list of this localizations delegate's supported locales.
   static const List<Locale> supportedLocales = <Locale>[
-    Locale('en'),
     Locale('de'),
+    Locale('en'),
   ];
 
   /// No description provided for @appTitle.
@@ -361,6 +361,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'PREFERENCES'**
   String get preferencesSectionTitle;
+
+  /// No description provided for @languageSectionTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'LANGUAGE'**
+  String get languageSectionTitle;
+
+  /// No description provided for @languageSystem.
+  ///
+  /// In en, this message translates to:
+  /// **'SYSTEM DEFAULT'**
+  String get languageSystem;
 
   /// No description provided for @prefHapticsTitle.
   ///
