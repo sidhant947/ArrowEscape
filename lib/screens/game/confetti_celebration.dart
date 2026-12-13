@@ -12,6 +12,7 @@ class ConfettiCelebration extends StatefulWidget {
 class _ConfettiCelebrationState extends State<ConfettiCelebration>
     with SingleTickerProviderStateMixin {
   late final Ticker _ticker;
+  final ValueNotifier<int> _repaint = ValueNotifier<int>(0);
   Duration _lastElapsed = Duration.zero;
   final List<_Particle> _particles = [];
   final Random _rng = Random();
@@ -39,6 +40,7 @@ class _ConfettiCelebrationState extends State<ConfettiCelebration>
   @override
   void dispose() {
     _ticker.dispose();
+    _repaint.dispose();
     super.dispose();
   }
 
@@ -112,6 +114,7 @@ class _ConfettiCelebrationState extends State<ConfettiCelebration>
 
     if (_lastSize.width <= 0 || _lastSize.height <= 0) return;
 
+    final dragFactor = pow(0.984, dt * 60).toDouble();
     for (final p in _particles) {
       p.age += dt;
       if (p.age >= p.lifetime || p.y > _lastSize.height + 40) {
@@ -119,7 +122,7 @@ class _ConfettiCelebrationState extends State<ConfettiCelebration>
         continue;
       }
 
-      p.vx *= pow(p.drag, dt * 60);
+      p.vx *= dragFactor;
       p.vy += p.gravity * dt;
       p.x += p.vx * dt + sin(p.age * p.flutterSpeed) * p.flutterAmp * dt;
       p.y += p.vy * dt;
@@ -129,7 +132,7 @@ class _ConfettiCelebrationState extends State<ConfettiCelebration>
       p.rotZ += p.vRotZ * dt;
     }
 
-    setState(() {});
+    _repaint.value++;
   }
 
   @override
@@ -143,7 +146,7 @@ class _ConfettiCelebrationState extends State<ConfettiCelebration>
         }
         return CustomPaint(
           size: size,
-          painter: _ConfettiPainter(particles: _particles),
+          painter: _ConfettiPainter(particles: _particles, repaint: _repaint),
         );
       },
     );
@@ -178,7 +181,8 @@ class _ConfettiPainter extends CustomPainter {
   final List<_Particle> particles;
   final Paint _paint = Paint()..style = PaintingStyle.fill;
 
-  _ConfettiPainter({required this.particles});
+  _ConfettiPainter({required this.particles, required Listenable repaint})
+      : super(repaint: repaint);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -218,5 +222,6 @@ class _ConfettiPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _ConfettiPainter oldDelegate) => true;
+  bool shouldRepaint(covariant _ConfettiPainter oldDelegate) =>
+      oldDelegate.particles != particles;
 }

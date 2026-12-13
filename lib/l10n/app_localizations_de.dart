@@ -79,13 +79,6 @@ class AppLocalizationsDe extends AppLocalizations {
       'Generiere benutzerdefinierte Rätsel in 5 Schwierigkeitsstufen.';
 
   @override
-  String get modeZenTitle => 'ZEN';
-
-  @override
-  String get modeZenDesc =>
-      'Keine Leben, keine Timer. Einfach nur entspanntes Rätsellösen.';
-
-  @override
   String get modeTimeAttackTitle => 'ZEITRENNEN';
 
   @override
@@ -260,13 +253,6 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String get guideClassicModeDesc =>
       'Der klassische Kampagnenfortschritt. Spiele dich durch handgemachte und prozedurale Level mit steigender Größe, Formmasken und Pfadkomplexität – mit 3 Herzen.';
-
-  @override
-  String get guideZenModeTitle => 'Zen-Modus';
-
-  @override
-  String get guideZenModeDesc =>
-      'Purer Genuss ohne Stress. Keine Herzen verlieren, kein Zeitlimit und keine Niederlagen. Ideal zum Abschalten und Üben komplexer Spielfelder.';
 
   @override
   String get guideTimeAttackTitle => 'Zeitrennen';

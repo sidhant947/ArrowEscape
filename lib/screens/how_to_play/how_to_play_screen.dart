@@ -104,14 +104,6 @@ class HowToPlayScreen extends ConsumerWidget {
               const SizedBox(height: 12),
               _buildGuideCard(
                 themeColors: themeColors,
-                icon: Icons.spa_rounded,
-                iconColor: Colors.greenAccent,
-                title: l10n.guideZenModeTitle,
-                description: l10n.guideZenModeDesc,
-              ),
-              const SizedBox(height: 12),
-              _buildGuideCard(
-                themeColors: themeColors,
                 icon: Icons.timer_rounded,
                 iconColor: Colors.orangeAccent,
                 title: l10n.guideTimeAttackTitle,

@@ -142,186 +142,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     if (mounted) setState(() => _isNavigating = false);
   }
 
-  void _showModesSelection(BuildContext context, int currentLevel) {
-    final progress = ref.read(progressRepositoryProvider);
-    final themeColors = AppThemes.getThemeColors(progress.selectedTheme);
-    final l10n = AppLocalizations.of(context)!;
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: themeColors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-      ),
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: themeColors.surfaceLight,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-                const SizedBox(height: 20),
-                Text(
-                  l10n.modesTitle,
-                  style: TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w900,
-                    color: themeColors.textPrimary,
-                    letterSpacing: 1.5,
-                  ),
-                ),
-                const SizedBox(height: 20),
-                ...[
-                  (
-                    label: l10n.modeLevelsTitle,
-                    description: l10n.modeLevelsDesc,
-                    icon: Icons.grid_view_rounded,
-                    color: Colors.amberAccent,
-                    onTap: () {
-                      Navigator.pop(ctx);
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const LevelSelectScreen(),
-                        ),
-                      );
-                    },
-                  ),
-                  (
-                    label: l10n.modeZenTitle,
-                    description: l10n.modeZenDesc,
-                    icon: Icons.spa,
-                    color: Colors.greenAccent,
-                    onTap: () async {
-                      Navigator.pop(ctx);
-                      if (!mounted) return;
-                      setState(() => _isNavigating = true);
-                      await Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => GameScreen(
-                            level: currentLevel,
-                            gameMode: GameMode.zen,
-                          ),
-                        ),
-                      );
-                      if (mounted) setState(() => _isNavigating = false);
-                    },
-                  ),
-                  (
-                    label: l10n.modeTimeAttackTitle,
-                    description: l10n.modeTimeAttackDesc,
-                    icon: Icons.timer,
-                    color: Colors.orangeAccent,
-                    onTap: () async {
-                      Navigator.pop(ctx);
-                      if (!mounted) return;
-                      setState(() => _isNavigating = true);
-                      await Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const GameScreen(
-                            level: 1,
-                            gameMode: GameMode.timeAttack,
-                          ),
-                        ),
-                      );
-                      if (mounted) setState(() => _isNavigating = false);
-                    },
-                  ),
-                  (
-                    label: l10n.modeMultiplayerTitle,
-                    description: l10n.modeMultiplayerDesc,
-                    icon: Icons.groups_rounded,
-                    color: Colors.cyanAccent,
-                    onTap: () {
-                      Navigator.pop(ctx);
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const MultiplayerSeedScreen(),
-                        ),
-                      );
-                    },
-                  ),
-                ].map(
-                  (item) => GestureDetector(
-                    onTap: item.onTap,
-                    child: Container(
-                      margin: const EdgeInsets.only(bottom: 12),
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: themeColors.surface,
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(
-                          color: themeColors.isLight
-                              ? themeColors.surfaceLight
-                              : Colors.white10,
-                          width: 1.5,
-                        ),
-                      ),
-                      child: Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(10),
-                            decoration: BoxDecoration(
-                              color: item.color.withValues(alpha: 0.15),
-                              shape: BoxShape.circle,
-                            ),
-                            child: Icon(item.icon, color: item.color, size: 24),
-                          ),
-                          const SizedBox(width: 16),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  item.label,
-                                  style: TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w900,
-                                    color: themeColors.textPrimary,
-                                    letterSpacing: 1.2,
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  item.description,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: themeColors.textSecondary,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          Icon(
-                            Icons.arrow_forward_ios,
-                            size: 14,
-                            color: themeColors.textMuted,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final progress = ref.watch(progressRepositoryProvider);
@@ -500,37 +320,93 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     const SizedBox(height: 10),
 
                     _MenuButton(
-                      label: l10n.menuGameModes,
+                      label: l10n.modeLevelsTitle,
                       onTap: _isNavigating
                           ? null
-                          : () => _showModesSelection(
+                          : () => Navigator.push(
                               context,
-                              progress.currentLevel,
+                              MaterialPageRoute(
+                                builder: (_) => const LevelSelectScreen(),
+                              ),
                             ),
                     ),
 
                     const SizedBox(height: 10),
 
                     _MenuButton(
-                      label: l10n.menuHowToPlay,
-                      onTap: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const HowToPlayScreen(),
-                        ),
-                      ),
+                      label: l10n.modeTimeAttackTitle,
+                      onTap: _isNavigating
+                          ? null
+                          : () async {
+                              if (!mounted) return;
+                              setState(() => _isNavigating = true);
+                              await Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => const GameScreen(
+                                    level: 1,
+                                    gameMode: GameMode.timeAttack,
+                                  ),
+                                ),
+                              );
+                              if (mounted) {
+                                setState(() => _isNavigating = false);
+                              }
+                            },
                     ),
 
                     const SizedBox(height: 10),
 
                     _MenuButton(
-                      label: l10n.menuSettings,
-                      onTap: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const SettingsScreen(),
+                      label: l10n.modeMultiplayerTitle,
+                      onTap: _isNavigating
+                          ? null
+                          : () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const MultiplayerSeedScreen(),
+                              ),
+                            ),
+                    ),
+
+                    const SizedBox(height: 16),
+
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        _FooterLink(
+                          icon: Icons.help_outline_rounded,
+                          label: l10n.menuHowToPlay,
+                          color: themeColors.textSecondary,
+                          onTap: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const HowToPlayScreen(),
+                            ),
+                          ),
                         ),
-                      ),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                          child: Text(
+                            '•',
+                            style: TextStyle(
+                              fontSize: 14,
+                              color: themeColors.textSecondary.withValues(alpha: 0.6),
+                            ),
+                          ),
+                        ),
+                        _FooterLink(
+                          icon: Icons.tune_rounded,
+                          label: l10n.menuSettings,
+                          color: themeColors.textSecondary,
+                          onTap: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const SettingsScreen(),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -539,6 +415,46 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               const Spacer(flex: 2),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _FooterLink extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final Color color;
+  final VoidCallback onTap;
+
+  const _FooterLink({
+    required this.icon,
+    required this.label,
+    required this.color,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 18, color: color),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w500,
+                color: color,
+              ),
+            ),
+          ],
         ),
       ),
     );

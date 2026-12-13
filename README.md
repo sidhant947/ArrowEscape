@@ -29,7 +29,11 @@ Arrow Escape includes a theme selection system with custom skins. If you use it 
 
 *   **Unlock Code**: `THANKYOU` (Enter this code to unlock all themes & custom skins instantly).
 
----
+## Credits
+
+The core puzzle engine, level model, generator and solver in this project are
+derived from [Arrow Escape](https://github.com/gtxPrime/arrow-escape) by
+**gtxPrime** .
 
 ## License
 

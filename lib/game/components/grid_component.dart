@@ -24,6 +24,8 @@ class GridComponent extends PositionComponent with TapCallbacks {
     ..style = PaintingStyle.stroke
     ..strokeCap = StrokeCap.round;
   static final Paint _orphanArrowheadPaint = Paint()..style = PaintingStyle.fill;
+  static Path? _cachedOrphanArrowheadPath;
+  static double _cachedOrphanArrowheadCs = -1;
 
   ui.Picture? _cachedDotGridPicture;
   double _entryTime = 0.0;
@@ -289,15 +291,18 @@ class GridComponent extends PositionComponent with TapCallbacks {
       ..strokeWidth = cs * 0.06;
     canvas.drawLine(Offset(-cs * 0.18, 0), Offset(cs * 0.08, 0), _orphanLinePaint);
 
-    final arrowheadPath = Path()
-      ..moveTo(cs * 0.24, 0)
-      ..lineTo(cs * 0.02, -cs * 0.14)
-      ..lineTo(cs * 0.08, 0)
-      ..lineTo(cs * 0.02, cs * 0.14)
-      ..close();
+    if (_cachedOrphanArrowheadPath == null || _cachedOrphanArrowheadCs != cs) {
+      _cachedOrphanArrowheadCs = cs;
+      _cachedOrphanArrowheadPath = Path()
+        ..moveTo(cs * 0.24, 0)
+        ..lineTo(cs * 0.02, -cs * 0.14)
+        ..lineTo(cs * 0.08, 0)
+        ..lineTo(cs * 0.02, cs * 0.14)
+        ..close();
+    }
 
     _orphanArrowheadPaint.color = themeColors.arrowColor;
-    canvas.drawPath(arrowheadPath, _orphanArrowheadPaint);
+    canvas.drawPath(_cachedOrphanArrowheadPath!, _orphanArrowheadPaint);
 
     canvas.restore();
   }
@@ -322,10 +327,13 @@ class GridComponent extends PositionComponent with TapCallbacks {
         scale = Vector2.all(bounce);
       }
     }
-    if (_arrowComponents.length != gameState.arrows.length) {
-      final current = gameState.arrows.map((a) => a.id).toSet();
-      final gone =
-          _arrowComponents.keys.where((id) => !current.contains(id)).toList();
+    if (_arrowComponents.length > gameState.arrows.length) {
+      final gone = <String>[];
+      for (final id in _arrowComponents.keys) {
+        if (!gameState.arrows.any((a) => a.id == id)) {
+          gone.add(id);
+        }
+      }
       for (final id in gone) {
         _arrowComponents[id]?.removeFromParent();
         _arrowComponents.remove(id);
@@ -335,6 +343,8 @@ class GridComponent extends PositionComponent with TapCallbacks {
 }
 
 class _Shockwave {
+  static final Paint _paint = Paint()..style = PaintingStyle.stroke;
+
   final Offset center;
   final Color color;
   double progress = 0.0;
@@ -353,11 +363,10 @@ class _Shockwave {
     final radius = cs * (0.3 + 1.2 * t);
     final alpha = (1.0 - t).clamp(0.0, 1.0);
 
-    final paint = Paint()
+    _paint
       ..color = color.withValues(alpha: alpha * 0.6)
-      ..style = PaintingStyle.stroke
       ..strokeWidth = cs * 0.08 * (1.0 - t * 0.5);
 
-    canvas.drawCircle(center, radius, paint);
+    canvas.drawCircle(center, radius, _paint);
   }
 }

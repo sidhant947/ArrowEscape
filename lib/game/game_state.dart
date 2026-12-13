@@ -56,7 +56,7 @@ class GameState extends ChangeNotifier {
     _currentLevel = level;
     _arrows = level.arrows.map((a) => a.copyWith()).toList();
     _orphanDots = {for (final od in level.orphanDots) od.key: od.type};
-    _lives = (gameMode == GameMode.zen || gameMode == GameMode.timeAttack || heartRemover) ? 999 : AppConstants.maxLives;
+    _lives = (gameMode == GameMode.timeAttack || heartRemover) ? 999 : AppConstants.maxLives;
     _initBoard();
   }
 
@@ -197,7 +197,7 @@ class GameState extends ChangeNotifier {
 
   TapResult _handleBlocked(int index, ArrowModel arrow, String arrowId) {
     _arrows[index] = arrow.copyWith(state: ArrowState.blocked);
-    if (gameMode != GameMode.zen && gameMode != GameMode.timeAttack && !heartRemover) {
+    if (gameMode != GameMode.timeAttack && !heartRemover) {
       _lives--;
       _livesLost++;
       onLifeLost();
@@ -211,7 +211,7 @@ class GameState extends ChangeNotifier {
       }
     });
  
-    if (gameMode != GameMode.zen && gameMode != GameMode.timeAttack && !heartRemover && _lives <= 0) {
+    if (gameMode != GameMode.timeAttack && !heartRemover && _lives <= 0) {
       _isGameOver = true;
       onGameOver();
       notifyListeners();
@@ -231,15 +231,15 @@ class GameState extends ChangeNotifier {
     int nr = head[0] + d[0];
     int nc = head[1] + d[1];
     final consumed = <String>[];
-    final visited = <String>{};
+    final visited = <int>{};
     final arrowVal = _arrowIndices[arrow.id] ?? 0;
 
     while (nr >= 0 && nr < rows && nc >= 0 && nc < cols) {
-      final key = '$nr,$nc';
-      if (visited.contains(key)) return const _ExitInfo(true);
-      visited.add(key);
+      final cellIdx = nr * cols + nc;
+      if (!visited.add(cellIdx)) return const _ExitInfo(true);
 
-      if (_orphanDots.containsKey(key)) {
+      final String? key = _orphanDots.isNotEmpty ? '$nr,$nc' : null;
+      if (key != null && _orphanDots.containsKey(key)) {
         consumed.add(key);
         final dotType = _orphanDots[key]!;
         if (dotType == OrphanDotType.up) {
@@ -252,7 +252,7 @@ class GameState extends ChangeNotifier {
           currentDir = ArrowDirection.right;
         }
       } else {
-        final val = _board[nr * cols + nc];
+        final val = _board[cellIdx];
         if (val != 0 && val != arrowVal) {
           return const _ExitInfo(true);
         }
@@ -270,7 +270,7 @@ class GameState extends ChangeNotifier {
     _orphanDots = {for (final od in _currentLevel.orphanDots) od.key: od.type};
     _initBoard();
     _consumedDotsByArrow.clear();
-    _lives = (gameMode == GameMode.zen || gameMode == GameMode.timeAttack || heartRemover) ? 999 : AppConstants.maxLives;
+    _lives = (gameMode == GameMode.timeAttack || heartRemover) ? 999 : AppConstants.maxLives;
     _livesLost = 0;
     _isComplete = false;
     _isGameOver = false;

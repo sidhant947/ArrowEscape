@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:material_ui/material_ui.dart' show GlobalMaterialLocalizations;
 import 'package:intl/intl.dart' as intl;
 
 import 'app_localizations_de.dart';
@@ -78,8 +78,7 @@ abstract class AppLocalizations {
   /// delegates.
   ///
   /// Returns a list of localizations delegates containing this delegate along with
-  /// GlobalMaterialLocalizations.delegate, GlobalCupertinoLocalizations.delegate,
-  /// and GlobalWidgetsLocalizations.delegate.
+  /// GlobalMaterialLocalizations.delegates.
   ///
   /// Additional delegates can be added by appending to this list in
   /// MaterialApp. This list does not have to be used at all if a custom list
@@ -87,9 +86,7 @@ abstract class AppLocalizations {
   static const List<LocalizationsDelegate<dynamic>> localizationsDelegates =
       <LocalizationsDelegate<dynamic>>[
         delegate,
-        GlobalMaterialLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
+        ...GlobalMaterialLocalizations.delegates,
       ];
 
   /// A list of this localizations delegate's supported locales.
@@ -229,18 +226,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Generate custom puzzles across 5 difficulty tiers.'**
   String get modeRandomDesc;
-
-  /// No description provided for @modeZenTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'ZEN'**
-  String get modeZenTitle;
-
-  /// No description provided for @modeZenDesc.
-  ///
-  /// In en, this message translates to:
-  /// **'No lives, no timers. Just pure relaxing puzzle solving.'**
-  String get modeZenDesc;
 
   /// No description provided for @modeTimeAttackTitle.
   ///
@@ -559,18 +544,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The standard campaign progression. Advance through handcrafted and procedural stages of escalating size, shape masks, and path complexity with 3 hearts.'**
   String get guideClassicModeDesc;
-
-  /// No description provided for @guideZenModeTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Zen Mode'**
-  String get guideZenModeTitle;
-
-  /// No description provided for @guideZenModeDesc.
-  ///
-  /// In en, this message translates to:
-  /// **'Pure relaxation with zero stress. No hearts to lose, no time limits, and no failure states. Ideal for unwinding and practicing complex boards.'**
-  String get guideZenModeDesc;
 
   /// No description provided for @guideTimeAttackTitle.
   ///

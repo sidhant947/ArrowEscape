@@ -11,6 +11,17 @@ LevelModel generateLevelIsolate(int levelNumber) {
   return LevelGenerator.generateLevel(levelNumber);
 }
 
+@pragma('vm:entry-point')
+LevelModel? decodeLevelIsolate(String jsonStr) {
+  try {
+    final decoded = jsonDecode(jsonStr);
+    if (decoded is Map<String, dynamic>) {
+      return LevelModel.fromJson(decoded);
+    }
+  } catch (_) {}
+  return null;
+}
+
 LevelModel generateRandomLevelIsolate(String difficulty) {
   return LevelGenerator.generateRandomLevel(difficulty: difficulty);
 }
@@ -102,12 +113,25 @@ class LevelRepository {
 
   Future<LevelModel> getLevelAsync(int levelNumber,
       {bool preGenerateNext = true}) async {
-    final cached = _tryLoadCached(levelNumber);
-    if (cached != null) {
+    final memCached = _cache[levelNumber];
+    if (memCached != null && memCached.version == cacheVersion) {
       if (preGenerateNext) {
         preGenerateRangeAsync(levelNumber + 1, 1);
       }
-      return cached;
+      return memCached;
+    }
+
+    final jsonStr = _cacheBox.get('cached_level_$levelNumber');
+    if (jsonStr is String) {
+      final decoded = await compute(decodeLevelIsolate, jsonStr);
+      if (decoded != null && decoded.version == cacheVersion) {
+        _cache[levelNumber] = decoded;
+        if (preGenerateNext) {
+          preGenerateRangeAsync(levelNumber + 1, 1);
+        }
+        return decoded;
+      }
+      await _cacheBox.delete('cached_level_$levelNumber');
     }
 
     try {
@@ -146,8 +170,14 @@ class LevelRepository {
     return getLevelAsync(levelNumber, preGenerateNext: false);
   }
 
+  bool isMemoryCached(int levelNumber) {
+    final cached = _cache[levelNumber];
+    return cached != null && cached.version == cacheVersion;
+  }
+
   bool isCached(int levelNumber) {
-    return _tryLoadCached(levelNumber) != null;
+    if (isMemoryCached(levelNumber)) return true;
+    return _cacheBox.containsKey('cached_level_$levelNumber');
   }
 
   void _saveToDisk(int levelNumber, LevelModel level) {

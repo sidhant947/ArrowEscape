@@ -79,13 +79,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Generate custom puzzles across 5 difficulty tiers.';
 
   @override
-  String get modeZenTitle => 'ZEN';
-
-  @override
-  String get modeZenDesc =>
-      'No lives, no timers. Just pure relaxing puzzle solving.';
-
-  @override
   String get modeTimeAttackTitle => 'TIME ATTACK';
 
   @override
@@ -258,13 +251,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get guideClassicModeDesc =>
       'The standard campaign progression. Advance through handcrafted and procedural stages of escalating size, shape masks, and path complexity with 3 hearts.';
-
-  @override
-  String get guideZenModeTitle => 'Zen Mode';
-
-  @override
-  String get guideZenModeDesc =>
-      'Pure relaxation with zero stress. No hearts to lose, no time limits, and no failure states. Ideal for unwinding and practicing complex boards.';
 
   @override
   String get guideTimeAttackTitle => 'Time Attack';

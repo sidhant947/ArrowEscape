@@ -80,7 +80,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
     final levelRepo = ref.read(levelRepositoryProvider);
 
     final useCache = !widget.isRandom;
-    if (useCache && levelRepo.isCached(levelNum)) {
+    if (useCache && levelRepo.isMemoryCached(levelNum)) {
       _level = levelRepo.getLevel(levelNum);
       _initGame();
       if (!widget.isRandom) {
@@ -108,7 +108,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
     }
   }
 
-  double _shakeOffset = 0.0;
+  final ValueNotifier<double> _shakeOffset = ValueNotifier<double>(0.0);
   Timer? _shakeTimer;
 
   String? _comboText;
@@ -121,12 +121,10 @@ class _GameScreenState extends ConsumerState<GameScreen>
       count++;
       if (count > 6) {
         timer.cancel();
-        if (mounted) setState(() => _shakeOffset = 0.0);
+        if (mounted) _shakeOffset.value = 0.0;
       } else {
         if (mounted) {
-          setState(() {
-            _shakeOffset = (count % 2 == 0 ? 8.0 : -8.0);
-          });
+          _shakeOffset.value = (count % 2 == 0 ? 8.0 : -8.0);
         }
       }
     });
@@ -173,7 +171,6 @@ class _GameScreenState extends ConsumerState<GameScreen>
   void _initGame() {
     final progress = ref.read(progressRepositoryProvider);
     final isLifeFree =
-        widget.gameMode == GameMode.zen ||
         widget.gameMode == GameMode.timeAttack ||
         progress.heartRemover;
     _showingGameOver = false;
@@ -235,12 +232,6 @@ class _GameScreenState extends ConsumerState<GameScreen>
       });
       _triggerTimeAttackBonusAnimation();
       Future.delayed(const Duration(milliseconds: 1000), () {
-        if (mounted) {
-          _goToNextLevelInPlace();
-        }
-      });
-    } else if (widget.gameMode == GameMode.zen) {
-      Future.delayed(const Duration(milliseconds: 500), () {
         if (mounted) {
           _goToNextLevelInPlace();
         }
@@ -472,6 +463,8 @@ class _GameScreenState extends ConsumerState<GameScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _levelTimer?.cancel();
+    _shakeTimer?.cancel();
+    _shakeOffset.dispose();
     _gameState?.removeListener(_onGameStateChanged);
     super.dispose();
   }
@@ -664,8 +657,12 @@ class _GameScreenState extends ConsumerState<GameScreen>
                           : (themeColors.isLight
                                 ? themeColors.accentDark
                                 : themeColors.accentColor);
-                      return Transform.translate(
-                        offset: Offset(_shakeOffset, 0),
+                      return ValueListenableBuilder<double>(
+                        valueListenable: _shakeOffset,
+                        builder: (context, offset, child) => Transform.translate(
+                          offset: Offset(offset, 0),
+                          child: child,
+                        ),
                         child: Stack(
                           alignment: Alignment.center,
                           children: [
@@ -924,8 +921,6 @@ class _TopBar extends StatelessWidget {
     String titleText;
     if (gameMode == GameMode.timeAttack) {
       titleText = l10n.scoreTitle(score);
-    } else if (gameMode == GameMode.zen) {
-      titleText = l10n.modeZenTitle;
     } else if (isRandom) {
       titleText = l10n.randomModeTitle;
     } else {
@@ -1010,33 +1005,6 @@ class _BottomBar extends StatelessWidget {
           ),
           if (heartRemover || gameMode == GameMode.timeAttack)
             const SizedBox()
-          else if (gameMode == GameMode.zen)
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                ShaderMask(
-                  shaderCallback: (bounds) => const LinearGradient(
-                    colors: [Colors.white, Color(0xFFB0B0B0)],
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                  ).createShader(bounds),
-                  child: const Icon(
-                    Icons.favorite,
-                    color: Colors.white,
-                    size: 25,
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  '∞',
-                  style: TextStyle(
-                    fontSize: 24,
-                    fontWeight: FontWeight.w900,
-                    color: themeColors.textPrimary,
-                  ),
-                ),
-              ],
-            )
           else
             LivesBar(
               lives: lives,
