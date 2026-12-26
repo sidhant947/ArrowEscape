@@ -18,7 +18,25 @@ class MultiplayerSeedScreen extends ConsumerStatefulWidget {
 }
 
 class _MultiplayerSeedScreenState extends ConsumerState<MultiplayerSeedScreen> {
+  static const _diffTags = {
+    'easy': 'EZ',
+    'medium': 'MD',
+    'hard': 'HD',
+    'master': 'MS',
+    'expert': 'EX',
+  };
+  static const _tagDiffs = {
+    'EZ': 'easy',
+    'MD': 'medium',
+    'HD': 'hard',
+    'MS': 'master',
+    'EX': 'expert',
+  };
+  static final _taggedCodeRe = RegExp(r'^(?:ROOM|AE)-(EZ|MD|HD|MS|EX)-(\d+)$');
+
+  late int _codeNum;
   late String _roomCode;
+  String _difficulty = 'medium';
   final _inputController = TextEditingController();
   String? _inputError;
 
@@ -36,27 +54,46 @@ class _MultiplayerSeedScreenState extends ConsumerState<MultiplayerSeedScreen> {
 
   void _generateNewRoomCode() {
     final rng = Random();
-    final codeNum = rng.nextInt(899999) + 100000;
+    _codeNum = rng.nextInt(899999) + 100000;
+    _roomCode = 'ROOM-${_diffTags[_difficulty]}-$_codeNum';
+    if (mounted) setState(() {});
+  }
+
+  void _selectDifficulty(String difficulty) {
+    AudioHapticHelper.playClick();
     setState(() {
-      _roomCode = 'ROOM-$codeNum';
+      _difficulty = difficulty;
+      _roomCode = 'ROOM-${_diffTags[difficulty]}-$_codeNum';
     });
   }
 
-  int _codeToLevelNumber(String code) {
-    final cleaned = code.trim().toUpperCase().replaceAll('ROOM-', '').replaceAll('AE-', '');
-    if (cleaned.isEmpty) return 1;
+  (String, int) _parseRoomCode(String code) {
+    final upper = code.trim().toUpperCase();
+    final match = _taggedCodeRe.firstMatch(upper);
+    if (match != null) {
+      final diff = _tagDiffs[match.group(1)!] ?? _difficulty;
+      final parsed = int.tryParse(match.group(2)!);
+      if (parsed != null && parsed > 0) return (diff, parsed);
+    }
+    final cleaned = upper.replaceAll('ROOM-', '').replaceAll('AE-', '');
+    if (cleaned.isEmpty) return (_difficulty, 1);
     final parsed = int.tryParse(cleaned);
-    if (parsed != null && parsed > 0) return parsed;
-    return (cleaned.hashCode.abs() % 999999) + 1;
+    if (parsed != null && parsed > 0) return (_difficulty, parsed);
+    return (_difficulty, (cleaned.hashCode.abs() % 999999) + 1);
   }
 
   void _playRoom(String code) {
     AudioHapticHelper.playClick();
-    final levelNum = _codeToLevelNumber(code);
+    final (difficulty, seed) = _parseRoomCode(code);
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => GameScreen(level: levelNum, isRandom: true),
+        builder: (_) => GameScreen(
+          level: seed,
+          isRandom: true,
+          randomDifficulty: difficulty,
+          randomSeed: seed,
+        ),
       ),
     );
   }
@@ -149,6 +186,35 @@ class _MultiplayerSeedScreenState extends ConsumerState<MultiplayerSeedScreen> {
                       ),
                     ),
                     const SizedBox(height: 16),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final entry in [
+                          ('easy', l10n.difficultyEasy),
+                          ('medium', l10n.difficultyMedium),
+                          ('hard', l10n.difficultyHard),
+                          ('master', l10n.difficultyMaster),
+                          ('expert', l10n.difficultyExpert),
+                        ])
+                          ChoiceChip(
+                            label: Text(entry.$2),
+                            selected: _difficulty == entry.$1,
+                            onSelected: (_) => _selectDifficulty(entry.$1),
+                            selectedColor: themeColors.accentColor,
+                            backgroundColor: themeColors.surfaceLight,
+                            labelStyle: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                              color: _difficulty == entry.$1
+                                  ? Colors.black
+                                  : themeColors.textPrimary,
+                            ),
+                            side: BorderSide.none,
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
                     Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 16,
@@ -161,13 +227,19 @@ class _MultiplayerSeedScreenState extends ConsumerState<MultiplayerSeedScreen> {
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text(
-                            _roomCode,
-                            style: TextStyle(
-                              fontSize: 22,
-                              fontWeight: FontWeight.w900,
-                              color: themeColors.accentColor,
-                              letterSpacing: 2,
+                          Expanded(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                _roomCode,
+                                style: TextStyle(
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w900,
+                                  color: themeColors.accentColor,
+                                  letterSpacing: 1.5,
+                                ),
+                              ),
                             ),
                           ),
                           Row(

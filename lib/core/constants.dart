@@ -67,8 +67,13 @@ class AppConstants {
       return (22, 44);
     } else if (level < 500) {
       return (26, 52);
+    } else if (level <= 1500) {
+      final t = (level - 500) / 1000.0;
+      return (30 + (t * 5).round(), 60 + (t * 5).round());
     } else {
-      return (30, 60);
+      final phase = (level - 1500) % 400;
+      final t = phase <= 200 ? 1.0 - phase / 200.0 : (phase - 200) / 200.0;
+      return (30 + (t * 5).round(), 60 + (t * 5).round());
     }
   }
 
@@ -77,8 +82,8 @@ class AppConstants {
       'easy' => (16, 16),
       'medium' => (20, 20),
       'hard' => (22, 44),
-      'master' => (26, 52),
-      'expert' => (30, 60),
+      'master' => (28, 56),
+      'expert' => (35, 65),
       _ => (16, 16),
     };
   }
@@ -106,7 +111,7 @@ class AppConstants {
   static const int randomMasterMin = 301;
   static const int randomMasterMax = 500;
   static const int randomExpertMin = 501;
-  static const int randomExpertMax = 700;
+  static const int randomExpertMax = 1500;
 }
 
 enum LevelType {

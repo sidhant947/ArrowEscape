@@ -13,10 +13,11 @@ class GridComponent extends PositionComponent with TapCallbacks {
   final GameState gameState;
   double cellSize;
 
-  final Map<String, ArrowComponent> _arrowComponents = {};
+  final Map<String, ArrowComponent> _activeComponents = {};
+  String? _pressedArrowId;
   late Set<String> _mask;
-  int _lastOrphanDotsLength = -1;
-  final List<({int r, int c, OrphanDotType type})> _parsedOrphanDots = [];
+  int _lastOrphanRevision = -1;
+  int _lastBoardRevision = -1;
 
   static final Paint _orphanFillPaint = Paint()..style = PaintingStyle.fill;
   static final Paint _orphanStrokePaint = Paint()..style = PaintingStyle.stroke;
@@ -27,18 +28,27 @@ class GridComponent extends PositionComponent with TapCallbacks {
   static Path? _cachedOrphanArrowheadPath;
   static double _cachedOrphanArrowheadCs = -1;
 
-  ui.Picture? _cachedDotGridPicture;
+  ui.Picture? _cachedStaticGridPicture;
+  ui.Picture? _cachedArrowsPicture;
+  bool _arrowsPictureDirty = true;
   double _entryTime = 0.0;
   bool _entryCompleted = false;
 
-  void _invalidateDotGrid() {
-    _cachedDotGridPicture?.dispose();
-    _cachedDotGridPicture = null;
+  void _invalidateStaticGrid() {
+    _cachedStaticGridPicture?.dispose();
+    _cachedStaticGridPicture = null;
+  }
+
+  void _invalidateArrows() {
+    _cachedArrowsPicture?.dispose();
+    _cachedArrowsPicture = null;
+    _arrowsPictureDirty = true;
   }
 
   @override
   void onRemove() {
-    _invalidateDotGrid();
+    _invalidateStaticGrid();
+    _invalidateArrows();
     super.onRemove();
   }
 
@@ -62,8 +72,54 @@ class GridComponent extends PositionComponent with TapCallbacks {
         point.y <= size.y + cellSize;
   }
 
+  ArrowComponent _activateArrow(ArrowModel arrow) {
+    final existing = _activeComponents[arrow.id];
+    if (existing != null) return existing;
+    late final ArrowComponent comp;
+    comp = ArrowComponent(
+      arrowModel: arrow,
+      cellSize: cellSize,
+      gameState: gameState,
+      onExitCompleted: () {
+        _activeComponents.remove(arrow.id);
+        _invalidateArrows();
+      },
+      onIdleRestored: () {
+        if (_activeComponents.remove(arrow.id) != null) {
+          comp.removeFromParent();
+          _invalidateArrows();
+        }
+      },
+    )..position = Vector2.zero();
+    _activeComponents[arrow.id] = comp;
+    add(comp);
+    _invalidateArrows();
+    return comp;
+  }
+
+  @override
+  void onTapDown(TapDownEvent event) {
+    final localPos = event.localPosition;
+    final c = (localPos.x / cellSize).floor();
+    final r = (localPos.y / cellSize).floor();
+    final arrow = gameState.arrowAtCell(r, c);
+    if (arrow == null || arrow.state != ArrowState.idle) {
+      _pressedArrowId = null;
+      return;
+    }
+    _pressedArrowId = arrow.id;
+    _activateArrow(arrow).handleTapDown();
+  }
+
   @override
   void onTapUp(TapUpEvent event) {
+    final pressedId = _pressedArrowId;
+    _pressedArrowId = null;
+    if (pressedId != null) {
+      _activeComponents[pressedId]?.handleTapUp();
+      return;
+    }
+
     if (!gameState.assistMode) return;
 
     final localPos = event.localPosition;
@@ -73,14 +129,7 @@ class GridComponent extends PositionComponent with TapCallbacks {
     final cols = gameState.level.cols;
 
     if (r < -1 || r > rows || c < -1 || c > cols) return;
-
-    if (r >= 0 && r < rows && c >= 0 && c < cols) {
-      for (final arrow in gameState.arrows) {
-        if (arrow.path.any((pt) => pt[0] == r && pt[1] == c)) {
-          return;
-        }
-      }
-    }
+    if (gameState.arrowAtCell(r, c) != null) return;
 
     const neighbors = [
       [-1, -1],
@@ -94,7 +143,7 @@ class GridComponent extends PositionComponent with TapCallbacks {
     ];
 
     final maxDistSq = cellSize * cellSize;
-    String? closestArrowId;
+    ArrowModel? closestArrow;
     double minDistanceSq = double.infinity;
 
     for (final n in neighbors) {
@@ -102,34 +151,39 @@ class GridComponent extends PositionComponent with TapCallbacks {
       final nc = c + n[1];
       if (nr < 0 || nr >= rows || nc < 0 || nc >= cols) continue;
 
-      for (final arrow in gameState.arrows) {
-        for (final pt in arrow.path) {
-          if (pt[0] == nr && pt[1] == nc) {
-            final minX = nc * cellSize;
-            final maxX = minX + cellSize;
-            final minY = nr * cellSize;
-            final maxY = minY + cellSize;
+      final arrow = gameState.arrowAtCell(nr, nc);
+      if (arrow == null || arrow.state != ArrowState.idle) continue;
 
-            final dx = localPos.x < minX
-                ? minX - localPos.x
-                : (localPos.x > maxX ? localPos.x - maxX : 0.0);
-            final dy = localPos.y < minY
-                ? minY - localPos.y
-                : (localPos.y > maxY ? localPos.y - maxY : 0.0);
-            final distSq = dx * dx + dy * dy;
+      final minX = nc * cellSize;
+      final maxX = minX + cellSize;
+      final minY = nr * cellSize;
+      final maxY = minY + cellSize;
 
-            if (distSq <= maxDistSq && distSq < minDistanceSq) {
-              minDistanceSq = distSq;
-              closestArrowId = arrow.id;
-            }
-          }
-        }
+      final dx = localPos.x < minX
+          ? minX - localPos.x
+          : (localPos.x > maxX ? localPos.x - maxX : 0.0);
+      final dy = localPos.y < minY
+          ? minY - localPos.y
+          : (localPos.y > maxY ? localPos.y - maxY : 0.0);
+      final distSq = dx * dx + dy * dy;
+
+      if (distSq <= maxDistSq && distSq < minDistanceSq) {
+        minDistanceSq = distSq;
+        closestArrow = arrow;
       }
     }
 
-    if (closestArrowId != null) {
-      final arrowComp = _arrowComponents[closestArrowId];
-      arrowComp?.triggerMove();
+    if (closestArrow != null) {
+      _activateArrow(closestArrow).triggerMove();
+    }
+  }
+
+  @override
+  void onTapCancel(TapCancelEvent event) {
+    final pressedId = _pressedArrowId;
+    _pressedArrowId = null;
+    if (pressedId != null) {
+      _activeComponents[pressedId]?.handleTapCancel();
     }
   }
 
@@ -137,65 +191,50 @@ class GridComponent extends PositionComponent with TapCallbacks {
   Future<void> onLoad() async {
     size = Vector2(gameState.level.cols * cellSize, gameState.level.rows * cellSize);
     scale = Vector2.all(0.0);
-    _refreshMask();
-    _buildArrows();
-  }
-
-  void _refreshMask() {
     _mask = gameState.level.mask;
-  }
-
-  void _buildArrows() {
-    removeAll(children.whereType<ArrowComponent>());
-    _arrowComponents.clear();
-
-    for (final arrow in gameState.arrows) {
-      final comp = ArrowComponent(
-        arrowModel: arrow,
-        cellSize: cellSize,
-        gameState: gameState,
-        onExitCompleted: () => _arrowComponents.remove(arrow.id),
-      )..position = Vector2(0, 0);
-      _arrowComponents[arrow.id] = comp;
-      add(comp);
-    }
+    _lastOrphanRevision = -1;
+    _lastBoardRevision = -1;
+    _invalidateStaticGrid();
+    _invalidateArrows();
   }
 
   void rebuild() {
-    _refreshMask();
-    _buildArrows();
-    _lastOrphanDotsLength = -1;
-    _invalidateDotGrid();
+    removeAll(children.whereType<ArrowComponent>());
+    _activeComponents.clear();
+    _pressedArrowId = null;
+    _mask = gameState.level.mask;
+    _lastOrphanRevision = -1;
+    _lastBoardRevision = -1;
+    _invalidateStaticGrid();
+    _invalidateArrows();
   }
 
   void resize(double newCellSize) {
     cellSize = newCellSize;
     size = Vector2(gameState.level.cols * cellSize, gameState.level.rows * cellSize);
-    for (final child in children) {
-      if (child is ArrowComponent) child.updateCellSize(cellSize);
+    for (final comp in _activeComponents.values) {
+      comp.updateCellSize(cellSize);
     }
-    _invalidateDotGrid();
+    _invalidateStaticGrid();
+    _invalidateArrows();
   }
 
-  void _recacheDotGrid() {
-    _cachedDotGridPicture?.dispose();
-
+  void _recacheStaticGrid(ThemeColors themeColors) {
+    _cachedStaticGridPicture?.dispose();
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder);
 
     final cs = cellSize;
-    final themeColors = AppThemes.getThemeColors(gameState.theme);
     final dotColor = themeColors.arrowColor;
 
-    final isShaped = gameState.level.maskShape != MaskShape.square;
-    if (isShaped) {
+    if (gameState.level.maskShape != MaskShape.square) {
       final tilePaint = Paint()
         ..color = dotColor.withValues(alpha: 0.04)
         ..style = PaintingStyle.fill;
       for (final cellKey in _mask) {
-        final parts = cellKey.split(',');
-        final r = int.parse(parts[0]);
-        final c = int.parse(parts[1]);
+        final comma = cellKey.indexOf(',');
+        final r = int.parse(cellKey.substring(0, comma));
+        final c = int.parse(cellKey.substring(comma + 1));
         canvas.drawRRect(
           RRect.fromRectAndRadius(
             Rect.fromLTWH(
@@ -207,7 +246,44 @@ class GridComponent extends PositionComponent with TapCallbacks {
       }
     }
 
-    _cachedDotGridPicture = recorder.endRecording();
+    final rows = gameState.level.rows;
+    final cols = gameState.level.cols;
+    if (gameState.activeRedirectorCount > 0) {
+      for (int r = 0; r < rows; r++) {
+        for (int c = 0; c < cols; c++) {
+          final type = gameState.orphanTypeAt(r, c);
+          if (type != null && type != OrphanDotType.neutral) {
+            drawOrphanDot(
+              canvas,
+              Offset((c + 0.5) * cs, (r + 0.5) * cs),
+              type,
+              cs,
+              themeColors,
+            );
+          }
+        }
+      }
+    }
+
+    _cachedStaticGridPicture = recorder.endRecording();
+    _lastOrphanRevision = gameState.orphanRevision;
+  }
+
+  void _recacheArrows(ThemeColors themeColors) {
+    _cachedArrowsPicture?.dispose();
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+    final cs = cellSize;
+
+    for (final arrow in gameState.arrows) {
+      if (_activeComponents.containsKey(arrow.id)) continue;
+      if (arrow.state == ArrowState.sliding) continue;
+      ArrowComponent.drawStaticArrow(canvas, arrow, cs, themeColors);
+    }
+
+    _cachedArrowsPicture = recorder.endRecording();
+    _lastBoardRevision = gameState.boardRevision;
+    _arrowsPictureDirty = false;
   }
 
   final List<_Shockwave> _shockwaves = [];
@@ -219,47 +295,29 @@ class GridComponent extends PositionComponent with TapCallbacks {
   @override
   void render(Canvas canvas) {
     final cs = cellSize;
+    final themeColors = AppThemes.getThemeColors(gameState.theme);
 
-    if (_cachedDotGridPicture == null) {
-      _recacheDotGrid();
+    if (_cachedStaticGridPicture == null ||
+        _lastOrphanRevision != gameState.orphanRevision) {
+      _recacheStaticGrid(themeColors);
     }
-    canvas.drawPicture(_cachedDotGridPicture!);
+    canvas.drawPicture(_cachedStaticGridPicture!);
 
     for (final sw in _shockwaves) {
       sw.render(canvas, cs);
     }
 
-    final themeColors = AppThemes.getThemeColors(gameState.theme);
-    _updateParsedOrphanDots();
-    for (final dot in _parsedOrphanDots) {
-      _drawOrphanDot(
-        canvas,
-        Offset((dot.c + 0.5) * cs, (dot.r + 0.5) * cs),
-        dot.type,
-        cs,
-        themeColors,
-      );
+    if (_cachedArrowsPicture == null ||
+        _arrowsPictureDirty ||
+        _lastBoardRevision != gameState.boardRevision) {
+      _recacheArrows(themeColors);
     }
+    canvas.drawPicture(_cachedArrowsPicture!);
 
     super.render(canvas);
   }
 
-  void _updateParsedOrphanDots() {
-    final orphanDots = gameState.orphanDots;
-    if (_lastOrphanDotsLength == orphanDots.length) return;
-    _lastOrphanDotsLength = orphanDots.length;
-    _parsedOrphanDots.clear();
-    for (final entry in orphanDots.entries) {
-      final parts = entry.key.split(',');
-      _parsedOrphanDots.add((
-        r: int.parse(parts[0]),
-        c: int.parse(parts[1]),
-        type: entry.value,
-      ));
-    }
-  }
-
-  static void _drawOrphanDot(
+  static void drawOrphanDot(
       Canvas canvas, Offset center, OrphanDotType type, double cs, ThemeColors themeColors) {
     if (type == OrphanDotType.neutral) return;
 
@@ -325,18 +383,6 @@ class GridComponent extends PositionComponent with TapCallbacks {
         final t = _entryTime / 0.5;
         final double bounce = Curves.easeOutBack.transform(t);
         scale = Vector2.all(bounce);
-      }
-    }
-    if (_arrowComponents.length > gameState.arrows.length) {
-      final gone = <String>[];
-      for (final id in _arrowComponents.keys) {
-        if (!gameState.arrows.any((a) => a.id == id)) {
-          gone.add(id);
-        }
-      }
-      for (final id in gone) {
-        _arrowComponents[id]?.removeFromParent();
-        _arrowComponents.remove(id);
       }
     }
   }

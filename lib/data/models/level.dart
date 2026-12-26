@@ -47,10 +47,25 @@ enum MaskShape {
   tree,
   house,
   crown,
+  crescent,
+  clover,
+  bolt,
+  shield,
+  spade,
+  club,
+  plus,
+  rocket,
+  ghost,
+  skull,
+  mushroom,
+  cactus,
+  sword,
+  anchor,
+  umbrella,
 }
 
 class LevelModel {
-  static const int currentVersion = 9;
+  static const int currentVersion = 10;
 
   final int levelNumber;
   final int gridSize;

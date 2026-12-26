@@ -27,6 +27,7 @@ class GameScreen extends ConsumerStatefulWidget {
   final bool isRandom;
   final GameMode gameMode;
   final String? randomDifficulty;
+  final int? randomSeed;
 
   const GameScreen({
     super.key,
@@ -34,6 +35,7 @@ class GameScreen extends ConsumerStatefulWidget {
     this.isRandom = false,
     this.gameMode = GameMode.classic,
     this.randomDifficulty,
+    this.randomSeed,
   });
 
   @override
@@ -83,9 +85,6 @@ class _GameScreenState extends ConsumerState<GameScreen>
     if (useCache && levelRepo.isMemoryCached(levelNum)) {
       _level = levelRepo.getLevel(levelNum);
       _initGame();
-      if (!widget.isRandom) {
-        levelRepo.preGenerateRangeAsync(levelNum + 1, 1);
-      }
       return;
     }
 
@@ -93,16 +92,19 @@ class _GameScreenState extends ConsumerState<GameScreen>
 
     try {
       final level = widget.isRandom
-          ? await levelRepo.getRandomLevelAsync(levelNum,
-              difficulty: widget.randomDifficulty)
-          : await levelRepo.getLevelAsync(levelNum, preGenerateNext: true);
+          ? await levelRepo.getRandomLevelAsync(
+              levelNum,
+              difficulty: widget.randomDifficulty,
+              seed: widget.randomSeed,
+            )
+          : await levelRepo.getLevelAsync(levelNum);
       if (!mounted) return;
       _level = level;
       _initGame();
       setState(() => _isLoadingLevel = false);
     } catch (_) {
       if (!mounted) return;
-      _level = await levelRepo.getLevelAsync(levelNum, preGenerateNext: false);
+      _level = await levelRepo.getLevelAsync(levelNum);
       _initGame();
       if (mounted) setState(() => _isLoadingLevel = false);
     }
@@ -182,6 +184,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
       assistMode: progress.assistMode,
       onLevelComplete: _onLevelComplete,
       onGameOver: _onGameOver,
+      onDeadlock: _onGameOver,
       onLifeLost: isLifeFree ? () {} : _onLifeLost,
       gameMode: widget.gameMode,
       onCombo: _triggerCombo,

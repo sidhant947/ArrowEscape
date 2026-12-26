@@ -37,7 +37,7 @@ class LevelGenerator {
       'medium' => 79,
       'hard' => 199,
       'master' => 399,
-      'expert' => 599,
+      'expert' => 999,
       _ => 24,
     };
     final (cols, rows) = AppConstants.dimensionsForDifficulty(difficulty);
@@ -56,6 +56,11 @@ class LevelGenerator {
     );
   }
 
+  static const List<int> _nbDr = [-1, 1, 0, 0];
+  static const List<int> _nbDc = [0, 0, -1, 1];
+  static const int _orphanUnset = 255;
+  static const int _orphanNeutral = 4;
+
   static LevelModel _generateReverse({
     required int levelNumber,
     required int rows,
@@ -66,20 +71,31 @@ class LevelGenerator {
     required Random rng,
     required MaskShape maskShape,
   }) {
-    final maskCells = mask.map((k) {
-      final parts = k.split(',');
-      return [int.parse(parts[0]), int.parse(parts[1])];
-    }).toList();
-
-    final maskPacked = <int>{};
-    for (final cell in maskCells) {
-      maskPacked.add(cell[0] * 1000 + cell[1]);
+    final size = rows * cols;
+    final maskLen = mask.length;
+    final maskCells = <int>[];
+    final maskGrid = Uint8List(size);
+    for (final k in mask) {
+      final comma = k.indexOf(',');
+      final r = int.parse(k.substring(0, comma));
+      final c = int.parse(k.substring(comma + 1));
+      final idx = r * cols + c;
+      maskCells.add(idx);
+      maskGrid[idx] = 1;
     }
 
-    final occupied = <String>{};
-    final occupiedPacked = <int>{};
-    final allExitPathsPacked = <int>{};
+    final occupiedGrid = Uint8List(size);
+    final allExitPathsGrid = Uint8List(size);
+    final activeUnblockedCount = Uint16List(size);
+    final rowMin = Int32List(rows)..fillRange(0, rows, cols);
+    final rowMax = Int32List(rows)..fillRange(0, rows, -1);
+    final colMin = Int32List(cols)..fillRange(0, cols, rows);
+    final colMax = Int32List(cols)..fillRange(0, cols, -1);
+    final pathStamp = Int32List(size);
+    int pathToken = 0;
+    int occupiedCount = 0;
     final reverseArrows = <ArrowModel>[];
+    final activeRays = <_ActiveRay>[];
 
     final double tangleFactor;
     double baseTangle;
@@ -125,7 +141,7 @@ class LevelGenerator {
       longMin = 3 + (maxDim ~/ 10);
       veryLongMax = max(
         veryLongMin + 1,
-        (veryLongMin + 4).clamp(veryLongMin + 1, mask.length),
+        (veryLongMin + 4).clamp(veryLongMin + 1, maskLen),
       );
     }
 
@@ -135,6 +151,10 @@ class LevelGenerator {
       veryLongMax = max(veryLongMin + 1, (veryLongMax * 0.8).round());
     }
 
+    final int minAllowedLen = (levelNumber >= 150 && maskShape == MaskShape.square) ? 4 : 2;
+    final bool allowNonGreedy = levelNumber >= 150;
+    final bool preferBends = levelNumber >= 30;
+
     int targetLenForTier(_LenTier tier) {
       switch (tier) {
         case _LenTier.veryLong:
@@ -142,7 +162,61 @@ class LevelGenerator {
         case _LenTier.long:
           return longMin + rng.nextInt(max(1, veryLongMin - longMin));
         case _LenTier.medium:
-          return 2 + rng.nextInt(max(1, longMin - 1));
+          return minAllowedLen + rng.nextInt(max(1, longMin - minAllowedLen + 1));
+      }
+    }
+
+    void placeArrow(int headRow, int headCol, ArrowDirection dir, List<List<int>> path) {
+      final arrowId = 'a_${levelNumber}_${reverseArrows.length}';
+      reverseArrows.add(ArrowModel(
+        id: arrowId,
+        row: headRow,
+        col: headCol,
+        direction: dir,
+        path: path,
+      ));
+
+      final d = dir.delta;
+      final dr = d[0], dc = d[1];
+      int nr = headRow + dr, nc = headCol + dc;
+      final hasExit = nr >= 0 && nr < rows && nc >= 0 && nc < cols;
+      if (hasExit) {
+        activeRays.add(_ActiveRay(headRow, headCol, dir));
+        while (nr >= 0 && nr < rows && nc >= 0 && nc < cols) {
+          final eIdx = nr * cols + nc;
+          activeUnblockedCount[eIdx]++;
+          allExitPathsGrid[eIdx] = 1;
+          nr += dr;
+          nc += dc;
+        }
+      }
+
+      for (final pt in path) {
+        final r = pt[0], c = pt[1];
+        final idx = r * cols + c;
+        if (occupiedGrid[idx] == 0) {
+          occupiedGrid[idx] = 1;
+          occupiedCount++;
+        }
+        if (c < rowMin[r]) rowMin[r] = c;
+        if (c > rowMax[r]) rowMax[r] = c;
+        if (r < colMin[c]) colMin[c] = r;
+        if (r > colMax[c]) colMax[c] = r;
+
+        for (int ri = activeRays.length - 1; ri >= 0; ri--) {
+          final ray = activeRays[ri];
+          if (_blocksExitRay(ray.row, ray.col, ray.dir, r, c)) {
+            final rd = ray.dir.delta;
+            int rr = ray.row + rd[0], rc = ray.col + rd[1];
+            while (rr >= 0 && rr < rows && rc >= 0 && rc < cols) {
+              activeUnblockedCount[rr * cols + rc]--;
+              rr += rd[0];
+              rc += rd[1];
+            }
+            activeRays[ri] = activeRays.last;
+            activeRays.removeLast();
+          }
+        }
       }
     }
 
@@ -151,16 +225,23 @@ class LevelGenerator {
     int medCount = 0;
     int failures = 0;
     final int maxFailures = max(180, max(rows, cols) * 10);
+    List<_Cand> candidates = <_Cand>[];
+    bool candidatesDirty = true;
 
-    final activeUnblockedMap = <int, Set<int>>{};
-
-    while (failures < maxFailures && occupiedPacked.length < mask.length) {
-      final candidates = _exitCandidates(
-        maskCells,
-        occupiedPacked,
-        rows,
-        cols,
-      );
+    while (failures < maxFailures && occupiedCount < maskLen) {
+      if (candidatesDirty) {
+        candidates = _exitCandidates(
+          maskCells,
+          occupiedGrid,
+          rowMin,
+          rowMax,
+          colMin,
+          colMax,
+          rows,
+          cols,
+        );
+        candidatesDirty = false;
+      }
 
       if (candidates.isEmpty) {
         break;
@@ -170,9 +251,9 @@ class LevelGenerator {
 
       final total = veryLongCount + longCount + medCount;
       final _LenTier wantTier;
-      if (failures > 8 || occupiedPacked.length >= mask.length * 0.80) {
+      if (failures > 8 || occupiedCount >= maskLen * 0.80) {
         wantTier = _LenTier.medium;
-      } else if (failures > 4 || occupiedPacked.length >= mask.length * 0.65) {
+      } else if (failures > 4 || occupiedCount >= maskLen * 0.65) {
         wantTier = _LenTier.long;
       } else if (total == 0) {
         wantTier = _LenTier.veryLong;
@@ -190,7 +271,7 @@ class LevelGenerator {
 
       int targetLen = targetLenForTier(wantTier);
       if (failures > 5) {
-        targetLen = max(2, targetLen - (failures - 5));
+        targetLen = max(minAllowedLen, targetLen - (failures - 5));
       }
 
       _Cand? bestCand;
@@ -199,46 +280,51 @@ class LevelGenerator {
       List<List<int>>? fallbackPath;
 
       final minAcceptable = failures > 15
-          ? 2
+          ? minAllowedLen
           : failures > 8
-              ? 3
-              : (occupiedPacked.length >= mask.length * 0.75
-                  ? max(2, (targetLen * 0.40).floor())
-                  : max(2, (targetLen * 0.60).floor()));
+              ? max(minAllowedLen, 3)
+              : (occupiedCount >= maskLen * 0.75
+                  ? max(minAllowedLen, (targetLen * 0.40).floor())
+                  : max(minAllowedLen, (targetLen * 0.60).floor()));
 
-      final takeCount = failures > 15 ? 180 : (levelNumber >= 150 ? 80 : 30);
-      final filteredCandidates = candidates;
+      final checkAll = failures > 15;
+      final takeCount = checkAll
+          ? candidates.length
+          : (levelNumber >= 150 ? 80 : 30);
+      final limit = min(takeCount, candidates.length);
 
-      if (filteredCandidates.isEmpty) {
-        failures++;
-        continue;
-      }
-
-      final activeUnblockedCells =
-          activeUnblockedMap.values.expand((s) => s).toSet();
-
-      for (final cand in filteredCandidates.take(takeCount)) {
+      for (int ci = 0; ci < limit; ci++) {
+        final cand = candidates[ci];
+        pathToken++;
+        if (pathToken == 0x7FFFFFFF) {
+          pathStamp.fillRange(0, size, 0);
+          pathToken = 1;
+        }
         final path = _growPath(
           startRow: cand.row,
           startCol: cand.col,
           exitDir: cand.dir,
-          maskPacked: maskPacked,
-          occupiedPacked: occupiedPacked,
+          maskGrid: maskGrid,
+          occupiedGrid: occupiedGrid,
+          pathStamp: pathStamp,
+          pathToken: pathToken,
           targetLen: targetLen,
           rng: rng,
           rows: rows,
           cols: cols,
           tangleFactor: tangleFactor,
           levelNumber: levelNumber,
-          allExitPathsPacked: allExitPathsPacked,
-          activeUnblockedCells: activeUnblockedCells,
+          preferBends: preferBends,
+          minLen: minAllowedLen,
+          allExitPathsGrid: allExitPathsGrid,
+          activeUnblockedCount: activeUnblockedCount,
         );
 
         if (path != null && path.length >= minAcceptable) {
           bestCand = cand;
           bestPath = path;
           break;
-        } else if (path != null && path.length >= 2) {
+        } else if (path != null && path.length >= minAllowedLen) {
           if (fallbackPath == null || path.length > fallbackPath.length) {
             fallbackCand = cand;
             fallbackPath = path;
@@ -250,42 +336,8 @@ class LevelGenerator {
       final chosenPath = bestPath ?? (failures > 5 ? fallbackPath : null);
 
       if (chosenCand != null && chosenPath != null) {
-        final arrowId = 'a_${levelNumber}_${reverseArrows.length}';
-        reverseArrows.add(ArrowModel(
-          id: arrowId,
-          row: chosenPath[0][0],
-          col: chosenPath[0][1],
-          direction: chosenCand.dir,
-          path: chosenPath,
-        ));
-
-        final candExit = _getExitPathPacked(
-          chosenPath[0][0],
-          chosenPath[0][1],
-          chosenCand.dir,
-          rows,
-          cols,
-        );
-        if (candExit.isNotEmpty) {
-          activeUnblockedMap[reverseArrows.length - 1] = candExit;
-        }
-
-        for (final pt in chosenPath) {
-          final pk = pt[0] * 1000 + pt[1];
-          occupied.add('${pt[0]},${pt[1]}');
-          occupiedPacked.add(pk);
-
-          final toRemove = <int>[];
-          for (final entry in activeUnblockedMap.entries) {
-            if (entry.value.contains(pk)) {
-              toRemove.add(entry.key);
-            }
-          }
-          for (final k in toRemove) {
-            activeUnblockedMap.remove(k);
-          }
-        }
-        allExitPathsPacked.addAll(candExit);
+        placeArrow(chosenPath[0][0], chosenPath[0][1], chosenCand.dir, chosenPath);
+        candidatesDirty = true;
 
         if (chosenPath.length >= veryLongMin) {
           veryLongCount++;
@@ -296,95 +348,23 @@ class LevelGenerator {
         }
         failures = 0;
       } else {
+        if (checkAll) break;
         failures++;
       }
     }
 
-    bool madeFillProgress = true;
-    while (madeFillProgress && occupiedPacked.length < mask.length) {
-      madeFillProgress = false;
-      final candidates = _exitCandidates(
+    if (occupiedCount < maskLen) {
+      occupiedCount += _absorbOrphans(
+        reverseArrows,
+        occupiedGrid,
+        rowMin,
+        rowMax,
+        colMin,
+        colMax,
         maskCells,
-        occupiedPacked,
         rows,
         cols,
       );
-      if (candidates.isEmpty) break;
-      _shuffleCandidates(candidates, rows, cols, rng, levelNumber);
-
-      final nonZeroCandidates = candidates
-          .where((c) => !_isZeroLengthExit(c.row, c.col, c.dir, rows, cols))
-          .toList();
-      final loopCandidates =
-          nonZeroCandidates.isNotEmpty ? nonZeroCandidates : candidates;
-
-      if (loopCandidates.isEmpty) break;
-
-      final activeUnblockedCells =
-          activeUnblockedMap.values.expand((s) => s).toSet();
-
-      for (final cand in loopCandidates) {
-        final path = _growPath(
-          startRow: cand.row,
-          startCol: cand.col,
-          exitDir: cand.dir,
-          maskPacked: maskPacked,
-          occupiedPacked: occupiedPacked,
-          targetLen: max(2, min(12, mask.length - occupiedPacked.length)),
-          rng: rng,
-          rows: rows,
-          cols: cols,
-          tangleFactor: 0.0,
-          levelNumber: levelNumber,
-          allExitPathsPacked: allExitPathsPacked,
-          activeUnblockedCells: activeUnblockedCells,
-        );
-
-        if (path != null && path.length >= 2) {
-          final arrowId = 'a_${levelNumber}_${reverseArrows.length}';
-          reverseArrows.add(ArrowModel(
-            id: arrowId,
-            row: path[0][0],
-            col: path[0][1],
-            direction: cand.dir,
-            path: path,
-          ));
-
-          final candExit = _getExitPathPacked(
-            path[0][0],
-            path[0][1],
-            cand.dir,
-            rows,
-            cols,
-          );
-          if (candExit.isNotEmpty) {
-            activeUnblockedMap[reverseArrows.length - 1] = candExit;
-          }
-
-          for (final pt in path) {
-            final pk = pt[0] * 1000 + pt[1];
-            occupied.add('${pt[0]},${pt[1]}');
-            occupiedPacked.add(pk);
-
-            final toRemove = <int>[];
-            for (final entry in activeUnblockedMap.entries) {
-              if (entry.value.contains(pk)) {
-                toRemove.add(entry.key);
-              }
-            }
-            for (final k in toRemove) {
-              activeUnblockedMap.remove(k);
-            }
-          }
-          allExitPathsPacked.addAll(candExit);
-          madeFillProgress = true;
-          break;
-        }
-      }
-    }
-
-    if (occupied.length < mask.length) {
-      _absorbOrphans(reverseArrows, occupied, occupiedPacked, mask, rows, cols);
     }
 
     final arrows = <ArrowModel>[];
@@ -396,6 +376,7 @@ class LevelGenerator {
     if (arrows.isEmpty) {
       final midR = rows ~/ 2;
       final midC = cols ~/ 2;
+      final midC2 = max(0, midC - 1);
       arrows.add(ArrowModel(
         id: 'a_${levelNumber}_0',
         row: midR,
@@ -403,22 +384,34 @@ class LevelGenerator {
         direction: ArrowDirection.right,
         path: [
           [midR, midC],
-          [midR, max(0, midC - 1)]
+          [midR, midC2]
         ],
       ));
-      occupied.add('$midR,$midC');
-      occupied.add('$midR,${max(0, midC - 1)}');
+      occupiedGrid[midR * cols + midC] = 1;
+      occupiedGrid[midR * cols + midC2] = 1;
+      occupiedCount = midC == midC2 ? 1 : 2;
     }
 
-    final emptyCount = mask.length - occupied.length;
+    final emptyIndices = <int>[];
+    for (final idx in maskCells) {
+      if (occupiedGrid[idx] == 0) {
+        emptyIndices.add(idx);
+      }
+    }
+    final emptyCount = emptyIndices.length;
     final orphanDots = <OrphanDot>[];
 
     if (emptyCount > 0) {
-      final emptyKeysPacked = maskCells
-          .where((cell) => !occupiedPacked.contains(cell[0] * 1000 + cell[1]))
-          .map((cell) => cell[0] * 1000 + cell[1])
-          .toSet();
-      final orphanMap = <int, OrphanDotType>{};
+      final orphanGrid = Uint8List(size)..fillRange(0, size, _orphanUnset);
+      final ownerGrid = Uint16List(size);
+      for (int i = 0; i < arrows.length; i++) {
+        for (final pt in arrows[i].path) {
+          ownerGrid[pt[0] * cols + pt[1]] = i + 1;
+        }
+      }
+      final activeRedirectors = <int>[];
+      final visitStamp = Int32List(size);
+      int visitToken = 0;
 
       double colorProb;
       if (levelNumber == 395 || levelNumber == 437) {
@@ -461,6 +454,53 @@ class LevelGenerator {
         }
       }
 
+      final int maxRedirectorsForLevel;
+      final int minDistance;
+      if (levelNumber >= 500) {
+        maxRedirectorsForLevel = (arrows.length * 0.16).round().clamp(12, 48);
+        minDistance = 1;
+      } else if (levelNumber >= 300) {
+        maxRedirectorsForLevel = (arrows.length * 0.14).round().clamp(10, 36);
+        minDistance = 2;
+      } else if (levelNumber >= 150) {
+        maxRedirectorsForLevel = (arrows.length * 0.12).round().clamp(8, 24);
+        minDistance = 2;
+      } else if (levelNumber <= 30) {
+        maxRedirectorsForLevel = 2;
+        minDistance = 3;
+      } else if (levelNumber <= 100) {
+        maxRedirectorsForLevel = 4;
+        minDistance = 3;
+      } else {
+        maxRedirectorsForLevel = 8;
+        minDistance = 3;
+      }
+
+      bool isRedirectorSetSolvable() {
+        if (!allowNonGreedy) {
+          return _greedySolveWithGrid(rows, cols, arrows, orphanGrid) != null;
+        }
+        final activeDots = <OrphanDot>[];
+        for (final rIdx in activeRedirectors) {
+          activeDots.add(OrphanDot(
+            row: rIdx ~/ cols,
+            col: rIdx % cols,
+            type: OrphanDotType.values[orphanGrid[rIdx]],
+          ));
+        }
+        final tmp = LevelModel(
+          levelNumber: levelNumber,
+          gridSize: cols,
+          rowCount: rows,
+          colCount: cols,
+          arrows: arrows,
+          maskShape: maskShape,
+          mask: mask,
+          orphanDots: activeDots,
+        );
+        return LevelSolver.solve(tmp, 250) != null;
+      }
+
       for (int i = 0; i < arrows.length; i++) {
         final arrow = arrows[i];
         ArrowDirection currentDir = arrow.direction;
@@ -468,103 +508,86 @@ class LevelGenerator {
         var d = currentDir.delta;
         int nr = head[0] + d[0];
         int nc = head[1] + d[1];
-        final visited = <int>{};
+        visitToken++;
+        if (visitToken == 0x7FFFFFFF) {
+          visitStamp.fillRange(0, size, 0);
+          visitToken = 1;
+        }
 
         while (nr >= 0 && nr < rows && nc >= 0 && nc < cols) {
-          final keyPacked = nr * 1000 + nc;
-          if (visited.contains(keyPacked)) break;
-          visited.add(keyPacked);
+          final idx = nr * cols + nc;
+          if (visitStamp[idx] == visitToken) break;
+          visitStamp[idx] = visitToken;
 
-          if (emptyKeysPacked.contains(keyPacked)) {
-            if (!orphanMap.containsKey(keyPacked)) {
+          if (occupiedGrid[idx] == 0 && maskGrid[idx] == 1) {
+            final existing = orphanGrid[idx];
+            if (existing == _orphanUnset) {
               final bool shouldColor = rng.nextDouble() < colorProb;
-              if (shouldColor) {
-                final int maxRedirectorsForLevel;
-                final int minDistance;
-                if (levelNumber >= 500) {
-                  maxRedirectorsForLevel = 28;
-                  minDistance = 1;
-                } else if (levelNumber >= 300) {
-                  maxRedirectorsForLevel = 18;
-                  minDistance = 2;
-                } else if (levelNumber >= 150) {
-                  maxRedirectorsForLevel = 12;
-                  minDistance = 2;
-                } else if (levelNumber <= 30) {
-                  maxRedirectorsForLevel = 2;
-                  minDistance = 3;
-                } else if (levelNumber <= 100) {
-                  maxRedirectorsForLevel = 4;
-                  minDistance = 3;
-                } else {
-                  maxRedirectorsForLevel = 8;
-                  minDistance = 3;
-                }
-
+              if (shouldColor && activeRedirectors.length < maxRedirectorsForLevel) {
                 bool tooClose = false;
-                for (final entry in orphanMap.entries) {
-                  if (entry.value == OrphanDotType.neutral) continue;
-                  final pk = entry.key;
-                  final er = pk ~/ 1000, ec = pk % 1000;
+                for (final rIdx in activeRedirectors) {
+                  final er = rIdx ~/ cols, ec = rIdx % cols;
                   if ((er - nr).abs() + (ec - nc).abs() < minDistance) {
                     tooClose = true;
                     break;
                   }
                 }
 
-                int redirectorChainCount = 0;
-                for (final val in orphanMap.values) {
-                  if (val != OrphanDotType.neutral) redirectorChainCount++;
-                }
-
-                if (!tooClose && redirectorChainCount < maxRedirectorsForLevel) {
+                if (!tooClose) {
                   final turns = rng.nextBool()
                       ? [currentDir.turnRight, currentDir.turnLeft]
                       : [currentDir.turnLeft, currentDir.turnRight];
 
                   bool assigned = false;
                   for (final candDir in turns) {
-                    orphanMap[keyPacked] = _dotTypeForDir(candDir);
+                    orphanGrid[idx] = _dotTypeForDir(candDir).index;
+                    activeRedirectors.add(idx);
 
-                    final isSolvable = _isValidRedirectorMap(orphanMap, rows, cols, arrows) &&
-                        _greedySolveWithMap(rows, cols, arrows, orphanMap) !=
-                            null;
+                    final isSolvable = _isValidRedirectorGrid(
+                          orphanGrid,
+                          activeRedirectors,
+                          ownerGrid,
+                          rows,
+                          cols,
+                          arrows,
+                        ) &&
+                        isRedirectorSetSolvable();
 
                     if (isSolvable) {
                       currentDir = candDir;
                       assigned = true;
                       break;
                     } else {
-                      orphanMap.remove(keyPacked); 
+                      orphanGrid[idx] = _orphanUnset;
+                      activeRedirectors.removeLast();
                     }
                   }
 
                   if (!assigned) {
-                    orphanMap[keyPacked] = _dotTypeForDir(currentDir);
-                    final isSolvable = _isValidRedirectorMap(orphanMap, rows, cols, arrows) &&
-                        _greedySolveWithMap(rows, cols, arrows, orphanMap) !=
-                            null;
+                    orphanGrid[idx] = _dotTypeForDir(currentDir).index;
+                    activeRedirectors.add(idx);
+                    final isSolvable = _isValidRedirectorGrid(
+                          orphanGrid,
+                          activeRedirectors,
+                          ownerGrid,
+                          rows,
+                          cols,
+                          arrows,
+                        ) &&
+                        isRedirectorSetSolvable();
                     if (!isSolvable) {
-                      orphanMap[keyPacked] = OrphanDotType.neutral;
+                      orphanGrid[idx] = _orphanNeutral;
+                      activeRedirectors.removeLast();
                     }
                   }
                 } else {
-                  orphanMap[keyPacked] = OrphanDotType.neutral;
+                  orphanGrid[idx] = _orphanNeutral;
                 }
               } else {
-                orphanMap[keyPacked] = OrphanDotType.neutral;
+                orphanGrid[idx] = _orphanNeutral;
               }
-            } else {
-              final dotType = orphanMap[keyPacked]!;
-              if (dotType == OrphanDotType.up) {
-                currentDir = ArrowDirection.up;
-              } else if (dotType == OrphanDotType.down) {
-                currentDir = ArrowDirection.down;
-              } else if (dotType == OrphanDotType.left) {
-                currentDir = ArrowDirection.left;
-              } else if (dotType == OrphanDotType.right) {
-                currentDir = ArrowDirection.right;
-              }
+            } else if (existing < _orphanNeutral) {
+              currentDir = ArrowDirection.values[existing];
             }
           }
 
@@ -574,24 +597,34 @@ class LevelGenerator {
         }
       }
 
-      for (final keyPacked in emptyKeysPacked) {
-        if (!orphanMap.containsKey(keyPacked)) {
-          orphanMap[keyPacked] = OrphanDotType.neutral;
+      for (final idx in emptyIndices) {
+        if (orphanGrid[idx] == _orphanUnset) {
+          orphanGrid[idx] = _orphanNeutral;
         }
       }
 
-      if (!_isValidRedirectorMap(orphanMap, rows, cols, arrows) ||
-          _greedySolveWithMap(rows, cols, arrows, orphanMap) == null) {
-        for (final k in emptyKeysPacked) {
-          orphanMap[k] = OrphanDotType.neutral;
+      if (!_isValidRedirectorGrid(
+            orphanGrid,
+            activeRedirectors,
+            ownerGrid,
+            rows,
+            cols,
+            arrows,
+          ) ||
+          (!allowNonGreedy &&
+              _greedySolveWithGrid(rows, cols, arrows, orphanGrid) == null)) {
+        for (final idx in emptyIndices) {
+          orphanGrid[idx] = _orphanNeutral;
         }
       }
 
-      orphanDots.addAll(orphanMap.entries.map((entry) => OrphanDot(
-            row: entry.key ~/ 1000,
-            col: entry.key % 1000,
-            type: entry.value,
-          )));
+      for (final idx in emptyIndices) {
+        orphanDots.add(OrphanDot(
+          row: idx ~/ cols,
+          col: idx % cols,
+          type: OrphanDotType.values[orphanGrid[idx]],
+        ));
+      }
 
       final tempLevel = LevelModel(
         levelNumber: levelNumber,
@@ -606,11 +639,13 @@ class LevelGenerator {
 
       if (LevelSolver.solve(tempLevel, 2000) == null) {
         orphanDots.clear();
-        orphanDots.addAll(orphanMap.entries.map((entry) => OrphanDot(
-              row: entry.key ~/ 1000,
-              col: entry.key % 1000,
-              type: OrphanDotType.neutral,
-            )));
+        for (final idx in emptyIndices) {
+          orphanDots.add(OrphanDot(
+            row: idx ~/ cols,
+            col: idx % cols,
+            type: OrphanDotType.neutral,
+          ));
+        }
       }
     }
 
@@ -626,48 +661,65 @@ class LevelGenerator {
     );
   }
 
+  static bool _blocksExitRay(
+      int headRow, int headCol, ArrowDirection dir, int r, int c) {
+    switch (dir) {
+      case ArrowDirection.up:
+        return c == headCol && r < headRow;
+      case ArrowDirection.down:
+        return c == headCol && r > headRow;
+      case ArrowDirection.left:
+        return r == headRow && c < headCol;
+      case ArrowDirection.right:
+        return r == headRow && c > headCol;
+    }
+  }
+
   static void _shuffleCandidates(
       List<_Cand> candidates, int rows, int cols, Random rng, [int levelNumber = 1]) {
     final centerRow = rows / 2;
     final centerCol = cols / 2;
-    candidates.sort((a, b) {
-      if (levelNumber >= 150) {
-        final isZeroA = _isZeroLengthExit(a.row, a.col, a.dir, rows, cols);
-        final isZeroB = _isZeroLengthExit(b.row, b.col, b.dir, rows, cols);
-        if (isZeroA != isZeroB) {
-          return isZeroA ? 1 : -1;
-        }
+    final checkZero = levelNumber >= 150;
+    for (final c in candidates) {
+      if (checkZero) {
+        final d = c.dir.delta;
+        final nr = c.row + d[0];
+        final nc = c.col + d[1];
+        c.isZero = nr < 0 || nr >= rows || nc < 0 || nc >= cols;
+      } else {
+        c.isZero = false;
       }
-      final distA = (a.row - centerRow).abs() + (a.col - centerCol).abs();
-      final distB = (b.row - centerRow).abs() + (b.col - centerCol).abs();
-      final scoreA = distA + (rng.nextDouble() * 2.0 - 1.0);
-      final scoreB = distB + (rng.nextDouble() * 2.0 - 1.0);
-      return scoreA.compareTo(scoreB);
+      c.score = (c.row - centerRow).abs() +
+          (c.col - centerCol).abs() +
+          (rng.nextDouble() * 2.0 - 1.0);
+    }
+    candidates.sort((a, b) {
+      if (checkZero && a.isZero != b.isZero) {
+        return a.isZero ? 1 : -1;
+      }
+      return a.score.compareTo(b.score);
     });
   }
 
-  static bool _isZeroLengthExit(
-      int r, int c, ArrowDirection dir, int rows, int cols) {
-    final nr = r + dir.delta[0];
-    final nc = c + dir.delta[1];
-    return nr < 0 || nr >= rows || nc < 0 || nc >= cols;
-  }
-
   static List<_Cand> _exitCandidates(
-    List<List<int>> maskCells,
-    Set<int> occupiedPacked,
+    List<int> maskCells,
+    Uint8List occupiedGrid,
+    Int32List rowMin,
+    Int32List rowMax,
+    Int32List colMin,
+    Int32List colMax,
     int rows,
     int cols,
   ) {
     final out = <_Cand>[];
-    for (final cell in maskCells) {
-      final r = cell[0], c = cell[1];
-      if (occupiedPacked.contains(r * 1000 + c)) continue;
-      for (final dir in ArrowDirection.values) {
-        if (_canExitClean(r, c, dir, occupiedPacked, rows, cols)) {
-          out.add(_Cand(r, c, dir));
-        }
-      }
+    for (final idx in maskCells) {
+      if (occupiedGrid[idx] != 0) continue;
+      final r = idx ~/ cols;
+      final c = idx % cols;
+      if (r < colMin[c]) out.add(_Cand(r, c, ArrowDirection.up));
+      if (r > colMax[c]) out.add(_Cand(r, c, ArrowDirection.down));
+      if (c < rowMin[r]) out.add(_Cand(r, c, ArrowDirection.left));
+      if (c > rowMax[r]) out.add(_Cand(r, c, ArrowDirection.right));
     }
     return out;
   }
@@ -676,51 +728,49 @@ class LevelGenerator {
     required int startRow,
     required int startCol,
     required ArrowDirection exitDir,
-    required Set<int> maskPacked,
-    required Set<int> occupiedPacked,
+    required Uint8List maskGrid,
+    required Uint8List occupiedGrid,
+    required Int32List pathStamp,
+    required int pathToken,
     required int targetLen,
     required Random rng,
     required int rows,
     required int cols,
     double tangleFactor = 0.0,
     int levelNumber = 1,
-    Set<int>? allExitPathsPacked,
-    Set<int>? activeUnblockedCells,
+    bool preferBends = false,
+    int minLen = 2,
+    Uint8List? allExitPathsGrid,
+    Uint16List? activeUnblockedCount,
   }) {
-    final exitPath = _getExitPathPacked(startRow, startCol, exitDir, rows, cols);
+    final startIdx = startRow * cols + startCol;
     final path = <List<int>>[
       [startRow, startCol]
     ];
-    final pathPacked = <int>{startRow * 1000 + startCol};
+    pathStamp[startIdx] = pathToken;
     int cr = startRow, cc = startCol;
-    var growDir = exitDir.opposite; 
-    int straight = 0;
-    int crenStep = 0;
-    final isHighDiff = levelNumber >= 150;
+    var growDir = exitDir.opposite;
 
     for (int step = 1; step < targetLen; step++) {
       final valid = <ArrowDirection>[];
+      final curIdx = cr * cols + cc;
       for (final d in ArrowDirection.values) {
-        if (d == growDir.opposite) continue; 
+        if (d == growDir.opposite) continue;
         final nd = d.delta;
         final nr = cr + nd[0], nc = cc + nd[1];
         if (nr < 0 || nr >= rows || nc < 0 || nc >= cols) continue;
-        final np = nr * 1000 + nc;
-        if (!maskPacked.contains(np)) continue;
-        if (occupiedPacked.contains(np)) continue;
-        if (exitPath.contains(np)) continue;
-        if (pathPacked.contains(np)) continue;
+        final nIdx = nr * cols + nc;
+        if (maskGrid[nIdx] == 0) continue;
+        if (occupiedGrid[nIdx] != 0) continue;
+        if (_blocksExitRay(startRow, startCol, exitDir, nr, nc)) continue;
+        if (pathStamp[nIdx] == pathToken) continue;
 
         bool wouldFormLoop = false;
-        for (final nb in [
-          [-1, 0],
-          [1, 0],
-          [0, -1],
-          [0, 1]
-        ]) {
-          final adjR = nr + nb[0], adjC = nc + nb[1];
-          final adjP = adjR * 1000 + adjC;
-          if (adjP != cr * 1000 + cc && pathPacked.contains(adjP)) {
+        for (int ni = 0; ni < 4; ni++) {
+          final adjR = nr + _nbDr[ni], adjC = nc + _nbDc[ni];
+          if (adjR < 0 || adjR >= rows || adjC < 0 || adjC >= cols) continue;
+          final adjIdx = adjR * cols + adjC;
+          if (adjIdx != curIdx && pathStamp[adjIdx] == pathToken) {
             wouldFormLoop = true;
             break;
           }
@@ -735,56 +785,47 @@ class LevelGenerator {
       if (step == 1) {
         if (!valid.contains(growDir)) break;
         chosen = growDir;
-      } else if (isHighDiff && rng.nextDouble() < 0.65) {
-        final turns = valid.where((d) => d != growDir).toList();
-        final straights = valid.where((d) => d == growDir).toList();
-        if (crenStep % 2 == 1 && turns.isNotEmpty) {
-          chosen = _packedPick(turns, cr, cc, occupiedPacked, rng, allExitPathsPacked, activeUnblockedCells);
-        } else if (straights.isNotEmpty) {
-          chosen = straights[0];
-        } else if (turns.isNotEmpty) {
-          chosen = _packedPick(turns, cr, cc, occupiedPacked, rng, allExitPathsPacked, activeUnblockedCells);
-        } else {
-          chosen = valid[0];
-        }
-        crenStep++;
       } else {
-        final turns = valid.where((d) => d != growDir).toList();
-        final straights = valid.where((d) => d == growDir).toList();
-        final mustTurn = straight >= 3;
-        if (mustTurn && turns.isNotEmpty) {
-          chosen = _packedPick(turns, cr, cc, occupiedPacked, rng, allExitPathsPacked, activeUnblockedCells);
-        } else if (valid.length == 1) {
-          chosen = valid[0];
-        } else if (rng.nextDouble() < 0.70 && turns.isNotEmpty) {
-          chosen = _packedPick(turns, cr, cc, occupiedPacked, rng, allExitPathsPacked, activeUnblockedCells);
-        } else if (straights.isNotEmpty) {
-          chosen = straights[0];
-        } else {
-          chosen = _packedPick(turns, cr, cc, occupiedPacked, rng, allExitPathsPacked, activeUnblockedCells);
-        }
+        chosen = _packedPick(
+          valid,
+          cr,
+          cc,
+          growDir,
+          preferBends,
+          rows,
+          cols,
+          maskGrid,
+          occupiedGrid,
+          rng,
+          allExitPathsGrid,
+          activeUnblockedCount,
+        );
       }
 
-      straight = chosen == growDir ? straight + 1 : 0;
       final nd = chosen.delta;
       cr += nd[0];
       cc += nd[1];
       path.add([cr, cc]);
-      pathPacked.add(cr * 1000 + cc);
+      pathStamp[cr * cols + cc] = pathToken;
       growDir = chosen;
     }
 
-    return path.length >= 2 ? path : null;
+    return path.length >= minLen ? path : null;
   }
 
   static ArrowDirection _packedPick(
     List<ArrowDirection> dirs,
     int cr,
     int cc,
-    Set<int> occupiedPacked,
+    ArrowDirection growDir,
+    bool preferBends,
+    int rows,
+    int cols,
+    Uint8List maskGrid,
+    Uint8List occupiedGrid,
     Random rng, [
-    Set<int>? exitPathsPacked,
-    Set<int>? activeUnblockedCells,
+    Uint8List? allExitPathsGrid,
+    Uint16List? activeUnblockedCount,
   ]) {
     if (dirs.length == 1) return dirs[0];
     int best = -1;
@@ -793,22 +834,30 @@ class LevelGenerator {
       final nd = d.delta;
       final nr = cr + nd[0], nc = cc + nd[1];
       int score = 0;
-      final np = nr * 1000 + nc;
-      if (activeUnblockedCells != null && activeUnblockedCells.contains(np)) {
-        score += 15;
-      }
-      if (exitPathsPacked != null && exitPathsPacked.contains(np)) {
-        score += 3;
-      }
-      for (final nb in [
-        [-1, 0],
-        [1, 0],
-        [0, -1],
-        [0, 1]
-      ]) {
-        if (occupiedPacked.contains((nr + nb[0]) * 1000 + (nc + nb[1]))) {
-          score++;
+      int occNb = 0;
+      int emptyNb = 0;
+      for (int ni = 0; ni < 4; ni++) {
+        final ar = nr + _nbDr[ni], ac = nc + _nbDc[ni];
+        if (ar < 0 || ar >= rows || ac < 0 || ac >= cols) {
+          occNb++;
+        } else {
+          final aIdx = ar * cols + ac;
+          if (maskGrid[aIdx] == 0 || occupiedGrid[aIdx] != 0) {
+            occNb++;
+          } else {
+            emptyNb++;
+          }
         }
+      }
+      score += occNb * 10;
+      if (emptyNb == 1) score += 15;
+      if (preferBends && d != growDir) score += 6;
+      final nIdx = nr * cols + nc;
+      if (activeUnblockedCount != null && activeUnblockedCount[nIdx] > 0) {
+        score += 4;
+      }
+      if (allExitPathsGrid != null && allExitPathsGrid[nIdx] != 0) {
+        score += 2;
       }
       if (score > best) {
         best = score;
@@ -834,95 +883,90 @@ class LevelGenerator {
     }
   }
 
-  static ArrowDirection _dirForDotType(OrphanDotType type) {
-    switch (type) {
-      case OrphanDotType.up:
-        return ArrowDirection.up;
-      case OrphanDotType.down:
-        return ArrowDirection.down;
-      case OrphanDotType.left:
-        return ArrowDirection.left;
-      case OrphanDotType.right:
-        return ArrowDirection.right;
-      default:
-        return ArrowDirection.up;
-    }
-  }
-
   static bool _hasRedirectorCycle(
-      Map<int, OrphanDotType> orphanMap, int rows, int cols) {
-    for (final entry in orphanMap.entries) {
-      if (entry.value == OrphanDotType.neutral) continue;
-      final startPacked = entry.key;
-      int r = startPacked ~/ 1000;
-      int c = startPacked % 1000;
-      ArrowDirection dir = _dirForDotType(entry.value);
-
-      final visited = <int>{startPacked};
+    Uint8List orphanGrid,
+    List<int> activeRedirectors,
+    int rows,
+    int cols,
+    Int32List visitStamp,
+  ) {
+    final maxSteps = rows * cols;
+    final size = maxSteps;
+    int token = 0;
+    for (final startIdx in activeRedirectors) {
+      token++;
+      if (token == 0x7FFFFFFF) {
+        visitStamp.fillRange(0, size, 0);
+        token = 1;
+      }
+      int r = startIdx ~/ cols;
+      int c = startIdx % cols;
+      ArrowDirection dir = ArrowDirection.values[orphanGrid[startIdx]];
+      visitStamp[startIdx] = token;
       int steps = 0;
-      final maxSteps = rows * cols;
 
       while (true) {
         final d = dir.delta;
         r += d[0];
         c += d[1];
-        if (r < 0 || r >= rows || c < 0 || c >= cols) {
-          break;
-        }
+        if (r < 0 || r >= rows || c < 0 || c >= cols) break;
         steps++;
         if (steps > maxSteps) return true;
 
-        final packed = r * 1000 + c;
-        final nextType = orphanMap[packed];
-        if (nextType != null && nextType != OrphanDotType.neutral) {
-          if (visited.contains(packed)) {
-            return true;
-          }
-          visited.add(packed);
-          dir = _dirForDotType(nextType);
+        final idx = r * cols + c;
+        final nextType = orphanGrid[idx];
+        if (nextType < _orphanNeutral) {
+          if (visitStamp[idx] == token) return true;
+          visitStamp[idx] = token;
+          dir = ArrowDirection.values[nextType];
         }
       }
     }
     return false;
   }
 
-  static bool _arrowHitsOwnBody(
-      ArrowModel arrow, Map<int, OrphanDotType> orphanMap, int rows, int cols) {
-    ArrowDirection currentDir = arrow.direction;
-    final head = arrow.path[0];
-    var d = currentDir.delta;
-    int nr = head[0] + d[0];
-    int nc = head[1] + d[1];
-    final visited = <int>{};
-
-    while (nr >= 0 && nr < rows && nc >= 0 && nc < cols) {
-      final keyPacked = nr * 1000 + nc;
-      if (visited.contains(keyPacked)) return true;
-      visited.add(keyPacked);
-
-      for (int i = 1; i < arrow.path.length; i++) {
-        if (nr == arrow.path[i][0] && nc == arrow.path[i][1]) {
-          return true;
-        }
-      }
-
-      final dotType = orphanMap[keyPacked];
-      if (dotType != null && dotType != OrphanDotType.neutral) {
-        currentDir = _dirForDotType(dotType);
-      }
-
-      d = currentDir.delta;
-      nr += d[0];
-      nc += d[1];
+  static bool _isValidRedirectorGrid(
+    Uint8List orphanGrid,
+    List<int> activeRedirectors,
+    Uint16List ownerGrid,
+    int rows,
+    int cols,
+    List<ArrowModel> arrows,
+  ) {
+    final size = rows * cols;
+    final visitStamp = Int32List(size);
+    if (_hasRedirectorCycle(orphanGrid, activeRedirectors, rows, cols, visitStamp)) {
+      return false;
     }
-    return false;
-  }
-
-  static bool _isValidRedirectorMap(
-      Map<int, OrphanDotType> orphanMap, int rows, int cols, List<ArrowModel> arrows) {
-    if (_hasRedirectorCycle(orphanMap, rows, cols)) return false;
-    for (final a in arrows) {
-      if (_arrowHitsOwnBody(a, orphanMap, rows, cols)) return false;
+    int token = 0;
+    visitStamp.fillRange(0, size, 0);
+    for (int i = 0; i < arrows.length; i++) {
+      final arrow = arrows[i];
+      ArrowDirection currentDir = arrow.direction;
+      final head = arrow.path[0];
+      final headIdx = head[0] * cols + head[1];
+      var d = currentDir.delta;
+      int nr = head[0] + d[0];
+      int nc = head[1] + d[1];
+      token++;
+      if (token == 0x7FFFFFFF) {
+        visitStamp.fillRange(0, size, 0);
+        token = 1;
+      }
+      final arrowTag = i + 1;
+      while (nr >= 0 && nr < rows && nc >= 0 && nc < cols) {
+        final idx = nr * cols + nc;
+        if (visitStamp[idx] == token) return false;
+        visitStamp[idx] = token;
+        if (ownerGrid[idx] == arrowTag && idx != headIdx) return false;
+        final dotType = orphanGrid[idx];
+        if (dotType < _orphanNeutral) {
+          currentDir = ArrowDirection.values[dotType];
+        }
+        d = currentDir.delta;
+        nr += d[0];
+        nc += d[1];
+      }
     }
     return true;
   }
@@ -967,20 +1011,6 @@ class LevelGenerator {
     return _Params(arrowCount, avgLen, targetOccupiedCells);
   }
 
-  static Set<int> _getExitPathPacked(
-      int startRow, int startCol, ArrowDirection exitDir, int rows, int cols) {
-    final path = <int>{};
-    final d = exitDir.delta;
-    int nr = startRow + d[0];
-    int nc = startCol + d[1];
-    while (nr >= 0 && nr < rows && nc >= 0 && nc < cols) {
-      path.add(nr * 1000 + nc);
-      nr += d[0];
-      nc += d[1];
-    }
-    return path;
-  }
-
   static MaskShape _shapeFor(LevelType type, Random rng) {
     switch (type) {
       case LevelType.normal:
@@ -1000,6 +1030,14 @@ class LevelGenerator {
           MaskShape.tree,
           MaskShape.house,
           MaskShape.crown,
+          MaskShape.rocket,
+          MaskShape.ghost,
+          MaskShape.skull,
+          MaskShape.mushroom,
+          MaskShape.cactus,
+          MaskShape.sword,
+          MaskShape.anchor,
+          MaskShape.umbrella,
         ];
         return bossShapes[rng.nextInt(bossShapes.length)];
       case LevelType.god:
@@ -1010,45 +1048,55 @@ class LevelGenerator {
           MaskShape.hexagon,
           MaskShape.blob,
           MaskShape.circle,
+          MaskShape.crescent,
+          MaskShape.clover,
+          MaskShape.bolt,
+          MaskShape.shield,
+          MaskShape.spade,
+          MaskShape.club,
+          MaskShape.plus,
         ];
         return godShapes[rng.nextInt(godShapes.length)];
     }
   }
 
-  static void _absorbOrphans(List<ArrowModel> arrows, Set<String> occupied,
-      Set<int> occupiedPacked, Set<String> mask, int rows, int cols) {
+  static int _absorbOrphans(
+    List<ArrowModel> arrows,
+    Uint8List occupiedGrid,
+    Int32List rowMin,
+    Int32List rowMax,
+    Int32List colMin,
+    Int32List colMax,
+    List<int> maskCells,
+    int rows,
+    int cols,
+  ) {
+    int absorbed = 0;
     bool madeProgress = true;
     while (madeProgress) {
       madeProgress = false;
-      final orphans = mask.where((k) => !occupied.contains(k)).toList();
-      for (final cellKey in orphans) {
-        final parts = cellKey.split(',');
-        final r = int.parse(parts[0]), c = int.parse(parts[1]);
-        final ptPacked = r * 1000 + c;
+      for (final idx in maskCells) {
+        if (occupiedGrid[idx] != 0) continue;
+        final r = idx ~/ cols;
+        final c = idx % cols;
 
         for (int i = 0; i < arrows.length; i++) {
           final arrow = arrows[i];
           final tail = arrow.path.last;
           final head = arrow.path.first;
           final distTail = (tail[0] - r).abs() + (tail[1] - c).abs();
-          final isHeadFront = (head[0] + arrow.direction.delta[0] == r) &&
-              (head[1] + arrow.direction.delta[1] == c);
+          final d = arrow.direction.delta;
+          final isHeadFront = (head[0] + d[0] == r) && (head[1] + d[1] == c);
 
           if (distTail == 1) {
-            final exitPath = _getExitPathPacked(arrow.path[0][0],
-                arrow.path[0][1], arrow.direction, rows, cols);
-            if (exitPath.contains(ptPacked)) continue;
+            if (_blocksExitRay(head[0], head[1], arrow.direction, r, c)) {
+              continue;
+            }
 
             bool blocksOther = false;
             for (int j = i + 1; j < arrows.length; j++) {
-              final otherExit = _getExitPathPacked(
-                arrows[j].path[0][0],
-                arrows[j].path[0][1],
-                arrows[j].direction,
-                rows,
-                cols,
-              );
-              if (otherExit.contains(ptPacked)) {
+              final oh = arrows[j].path[0];
+              if (_blocksExitRay(oh[0], oh[1], arrows[j].direction, r, c)) {
                 blocksOther = true;
                 break;
               }
@@ -1057,13 +1105,8 @@ class LevelGenerator {
 
             bool wouldFormLoop = false;
             if (arrow.path.length >= 3) {
-              for (final nb in [
-                [-1, 0],
-                [1, 0],
-                [0, -1],
-                [0, 1]
-              ]) {
-                final adjR = r + nb[0], adjC = c + nb[1];
+              for (int ni = 0; ni < 4; ni++) {
+                final adjR = r + _nbDr[ni], adjC = c + _nbDc[ni];
                 if (adjR == tail[0] && adjC == tail[1]) continue;
                 for (final pt in arrow.path) {
                   if (pt[0] == adjR && pt[1] == adjC) {
@@ -1078,21 +1121,19 @@ class LevelGenerator {
 
             final newPath = List<List<int>>.from(arrow.path)..add([r, c]);
             arrows[i] = arrow.copyWith(path: newPath);
-            occupied.add(cellKey);
-            occupiedPacked.add(ptPacked);
+            occupiedGrid[idx] = 1;
+            if (c < rowMin[r]) rowMin[r] = c;
+            if (c > rowMax[r]) rowMax[r] = c;
+            if (r < colMin[c]) colMin[c] = r;
+            if (r > colMax[c]) colMax[c] = r;
+            absorbed++;
             madeProgress = true;
             break;
           } else if (isHeadFront) {
             bool blocksOther = false;
             for (int j = i + 1; j < arrows.length; j++) {
-              final otherExit = _getExitPathPacked(
-                arrows[j].path[0][0],
-                arrows[j].path[0][1],
-                arrows[j].direction,
-                rows,
-                cols,
-              );
-              if (otherExit.contains(ptPacked)) {
+              final oh = arrows[j].path[0];
+              if (_blocksExitRay(oh[0], oh[1], arrows[j].direction, r, c)) {
                 blocksOther = true;
                 break;
               }
@@ -1101,57 +1142,55 @@ class LevelGenerator {
 
             final newPath = <List<int>>[[r, c], ...arrow.path];
             arrows[i] = arrow.copyWith(path: newPath, row: r, col: c);
-            occupied.add(cellKey);
-            occupiedPacked.add(ptPacked);
+            occupiedGrid[idx] = 1;
+            if (c < rowMin[r]) rowMin[r] = c;
+            if (c > rowMax[r]) rowMax[r] = c;
+            if (r < colMin[c]) colMin[c] = r;
+            if (r > colMax[c]) colMax[c] = r;
+            absorbed++;
             madeProgress = true;
             break;
           }
         }
       }
     }
+    return absorbed;
   }
 
-  static bool _canExitClean(int headRow, int headCol, ArrowDirection dir,
-      Set<int> occupiedPacked, int rows, int cols) {
-    final d = dir.delta;
-    int nr = headRow + d[0];
-    int nc = headCol + d[1];
-    while (nr >= 0 && nr < rows && nc >= 0 && nc < cols) {
-      if (occupiedPacked.contains(nr * 1000 + nc)) return false;
-      nr += d[0];
-      nc += d[1];
-    }
-    return true;
-  }
-
-  static List<String>? _greedySolveWithMap(int rows, int cols,
-      List<ArrowModel> arrows, Map<int, OrphanDotType> orphanMap) {
-    final board = Uint16List(rows * cols);
+  static List<String>? _greedySolveWithGrid(
+    int rows,
+    int cols,
+    List<ArrowModel> arrows,
+    Uint8List orphanGrid,
+  ) {
+    final size = rows * cols;
+    final board = Uint16List(size);
     for (int i = 0; i < arrows.length; i++) {
       for (final pt in arrows[i].path) {
         board[pt[0] * cols + pt[1]] = i + 1;
       }
     }
 
-    final orphanTypes = Uint8List(rows * cols);
-    final orphanActive = List<bool>.filled(rows * cols, false);
-    orphanMap.forEach((packed, type) {
-      final r = packed ~/ 1000;
-      final c = packed % 1000;
-      final idx = r * cols + c;
-      orphanTypes[idx] = type.index;
-      orphanActive[idx] = true;
-    });
+    final orphanActive = Uint8List(size);
+    for (int idx = 0; idx < size; idx++) {
+      if (orphanGrid[idx] != _orphanUnset) {
+        orphanActive[idx] = 1;
+      }
+    }
 
-    final active = List<bool>.filled(arrows.length, true);
+    final active = Uint8List(arrows.length)..fillRange(0, arrows.length, 1);
     final order = <String>[];
     int remaining = arrows.length;
 
-    final exitVisited = Uint16List(rows * cols);
+    final exitVisited = Uint32List(size);
     int exitToken = 0;
 
     List<int>? tryExit(int ai) {
       exitToken++;
+      if (exitToken == 0) {
+        exitVisited.fillRange(0, size, 0);
+        exitToken = 1;
+      }
       ArrowDirection dir = arrows[ai].direction;
       final h = arrows[ai].path[0];
       var d = dir.delta;
@@ -1161,17 +1200,11 @@ class LevelGenerator {
         final idx = nr * cols + nc;
         if (exitVisited[idx] == exitToken) return null;
         exitVisited[idx] = exitToken;
-        if (orphanActive[idx]) {
+        if (orphanActive[idx] != 0) {
           consumed.add(idx);
-          final t = orphanTypes[idx];
-          if (t == 0) {
-            dir = ArrowDirection.up;
-          } else if (t == 1) {
-            dir = ArrowDirection.down;
-          } else if (t == 2) {
-            dir = ArrowDirection.left;
-          } else if (t == 3) {
-            dir = ArrowDirection.right;
+          final t = orphanGrid[idx];
+          if (t < _orphanNeutral) {
+            dir = ArrowDirection.values[t];
           }
         } else {
           final val = board[idx];
@@ -1187,7 +1220,7 @@ class LevelGenerator {
     }
 
     void clearArrow(int idx) {
-      active[idx] = false;
+      active[idx] = 0;
       remaining--;
       for (final pt in arrows[idx].path) {
         board[pt[0] * cols + pt[1]] = 0;
@@ -1200,11 +1233,11 @@ class LevelGenerator {
       madeProgress = false;
 
       for (int i = 0; i < arrows.length; i++) {
-        if (!active[i]) continue;
+        if (active[i] == 0) continue;
         final c = tryExit(i);
         if (c != null) {
           for (final f in c) {
-            orphanActive[f] = false;
+            orphanActive[f] = 0;
           }
           clearArrow(i);
           madeProgress = true;
@@ -1216,19 +1249,29 @@ class LevelGenerator {
   }
 
   static List<String>? greedySolve(LevelModel level) {
-    final orphanMap = <int, OrphanDotType>{};
+    final rows = level.rows;
+    final cols = level.cols;
+    final orphanGrid = Uint8List(rows * cols)..fillRange(0, rows * cols, _orphanUnset);
     for (final od in level.orphanDots) {
-      orphanMap[od.row * 1000 + od.col] = od.type;
+      orphanGrid[od.row * cols + od.col] = od.type.index;
     }
-    return _greedySolveWithMap(level.rows, level.cols, level.arrows, orphanMap);
+    return _greedySolveWithGrid(rows, cols, level.arrows, orphanGrid);
   }
 }
 
 enum _LenTier { veryLong, long, medium }
 
+class _ActiveRay {
+  final int row, col;
+  final ArrowDirection dir;
+  _ActiveRay(this.row, this.col, this.dir);
+}
+
 class _Cand {
   final int row, col;
   final ArrowDirection dir;
+  bool isZero = false;
+  double score = 0;
   _Cand(this.row, this.col, this.dir);
 }
 

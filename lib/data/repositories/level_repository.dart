@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -22,8 +21,12 @@ LevelModel? decodeLevelIsolate(String jsonStr) {
   return null;
 }
 
-LevelModel generateRandomLevelIsolate(String difficulty) {
-  return LevelGenerator.generateRandomLevel(difficulty: difficulty);
+@pragma('vm:entry-point')
+LevelModel generateRandomLevelIsolate(({String difficulty, int? seed}) args) {
+  return LevelGenerator.generateRandomLevel(
+    difficulty: args.difficulty,
+    seed: args.seed,
+  );
 }
 
 class LevelRepository {
@@ -106,18 +109,9 @@ class LevelRepository {
     }
   }
 
-  Future<void> preGenerateRangeAsync(int from, int count) async {
-    if (count <= 0) return;
-    unawaited(preGenerateAsync(from));
-  }
-
-  Future<LevelModel> getLevelAsync(int levelNumber,
-      {bool preGenerateNext = true}) async {
+  Future<LevelModel> getLevelAsync(int levelNumber) async {
     final memCached = _cache[levelNumber];
     if (memCached != null && memCached.version == cacheVersion) {
-      if (preGenerateNext) {
-        preGenerateRangeAsync(levelNumber + 1, 1);
-      }
       return memCached;
     }
 
@@ -126,9 +120,6 @@ class LevelRepository {
       final decoded = await compute(decodeLevelIsolate, jsonStr);
       if (decoded != null && decoded.version == cacheVersion) {
         _cache[levelNumber] = decoded;
-        if (preGenerateNext) {
-          preGenerateRangeAsync(levelNumber + 1, 1);
-        }
         return decoded;
       }
       await _cacheBox.delete('cached_level_$levelNumber');
@@ -139,35 +130,33 @@ class LevelRepository {
           .timeout(const Duration(seconds: 25));
       _cache[levelNumber] = level;
       _saveToDisk(levelNumber, level);
-
-      if (preGenerateNext) {
-        preGenerateRangeAsync(levelNumber + 1, 1);
-      }
       return level;
     } catch (e) {
       debugPrint('Isolate generation failed: $e');
       final level = await compute(generateLevelIsolate, levelNumber);
       _cache[levelNumber] = level;
       _saveToDisk(levelNumber, level);
-      if (preGenerateNext) {
-        preGenerateRangeAsync(levelNumber + 1, 1);
-      }
       return level;
     }
   }
 
   Future<LevelModel> getRandomLevelAsync(int levelNumber,
-      {String? difficulty}) async {
+      {String? difficulty, int? seed}) async {
     if (difficulty != null) {
       try {
-        return await compute(generateRandomLevelIsolate, difficulty)
-            .timeout(const Duration(seconds: 15));
+        return await compute(
+          generateRandomLevelIsolate,
+          (difficulty: difficulty, seed: seed),
+        ).timeout(const Duration(seconds: 15));
       } catch (e) {
         debugPrint('Random level generation isolate error: $e');
-        return LevelGenerator.generateRandomLevel(difficulty: difficulty);
+        return LevelGenerator.generateRandomLevel(
+          difficulty: difficulty,
+          seed: seed,
+        );
       }
     }
-    return getLevelAsync(levelNumber, preGenerateNext: false);
+    return getLevelAsync(levelNumber);
   }
 
   bool isMemoryCached(int levelNumber) {

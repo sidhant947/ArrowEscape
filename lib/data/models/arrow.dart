@@ -8,10 +8,10 @@ enum ArrowDirection {
 
   List<int> get delta {
     switch (this) {
-      case ArrowDirection.up:    return [-1, 0];
-      case ArrowDirection.down:  return [1, 0];
-      case ArrowDirection.left:  return [0, -1];
-      case ArrowDirection.right: return [0, 1];
+      case ArrowDirection.up:    return const [-1, 0];
+      case ArrowDirection.down:  return const [1, 0];
+      case ArrowDirection.left:  return const [0, -1];
+      case ArrowDirection.right: return const [0, 1];
     }
   }
 
