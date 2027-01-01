@@ -152,7 +152,6 @@ class LevelGenerator {
     }
 
     final int minAllowedLen = (levelNumber >= 150 && maskShape == MaskShape.square) ? 4 : 2;
-    final bool allowNonGreedy = levelNumber >= 150;
     final bool preferBends = levelNumber >= 30;
 
     int targetLenForTier(_LenTier tier) {
@@ -455,50 +454,17 @@ class LevelGenerator {
       }
 
       final int maxRedirectorsForLevel;
-      final int minDistance;
-      if (levelNumber >= 500) {
-        maxRedirectorsForLevel = (arrows.length * 0.16).round().clamp(12, 48);
-        minDistance = 1;
-      } else if (levelNumber >= 300) {
-        maxRedirectorsForLevel = (arrows.length * 0.14).round().clamp(10, 36);
-        minDistance = 2;
-      } else if (levelNumber >= 150) {
-        maxRedirectorsForLevel = (arrows.length * 0.12).round().clamp(8, 24);
-        minDistance = 2;
-      } else if (levelNumber <= 30) {
+      const int minDistance = 3;
+      if (levelNumber <= 30) {
         maxRedirectorsForLevel = 2;
-        minDistance = 3;
       } else if (levelNumber <= 100) {
         maxRedirectorsForLevel = 4;
-        minDistance = 3;
       } else {
-        maxRedirectorsForLevel = 8;
-        minDistance = 3;
+        maxRedirectorsForLevel = 5;
       }
 
       bool isRedirectorSetSolvable() {
-        if (!allowNonGreedy) {
-          return _greedySolveWithGrid(rows, cols, arrows, orphanGrid) != null;
-        }
-        final activeDots = <OrphanDot>[];
-        for (final rIdx in activeRedirectors) {
-          activeDots.add(OrphanDot(
-            row: rIdx ~/ cols,
-            col: rIdx % cols,
-            type: OrphanDotType.values[orphanGrid[rIdx]],
-          ));
-        }
-        final tmp = LevelModel(
-          levelNumber: levelNumber,
-          gridSize: cols,
-          rowCount: rows,
-          colCount: cols,
-          arrows: arrows,
-          maskShape: maskShape,
-          mask: mask,
-          orphanDots: activeDots,
-        );
-        return LevelSolver.solve(tmp, 250) != null;
+        return _greedySolveWithGrid(rows, cols, arrows, orphanGrid) != null;
       }
 
       for (int i = 0; i < arrows.length; i++) {
@@ -611,8 +577,7 @@ class LevelGenerator {
             cols,
             arrows,
           ) ||
-          (!allowNonGreedy &&
-              _greedySolveWithGrid(rows, cols, arrows, orphanGrid) == null)) {
+          _greedySolveWithGrid(rows, cols, arrows, orphanGrid) == null) {
         for (final idx in emptyIndices) {
           orphanGrid[idx] = _orphanNeutral;
         }

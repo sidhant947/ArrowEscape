@@ -45,7 +45,11 @@ class LevelSolver {
     final exitVisited = Uint32List(rows * cols);
     int exitToken = 0;
 
-    void undoGreedy(List<int> greedyList) {
+    void undoGreedy(List<int> greedyList, List<int> clearedOrphans) {
+      for (final idx in clearedOrphans) {
+        activeOrphans[idx] = true;
+        dotHash ^= idx.hashCode;
+      }
       for (int k = greedyList.length - 1; k >= 0; k--) {
         final idx = greedyList[k];
         path.removeLast();
@@ -62,6 +66,7 @@ class LevelSolver {
       if (statesVisited > maxStatesLimit) return false;
 
       final greedyCleared = <int>[];
+      final greedyClearedOrphans = <int>[];
       bool progress = true;
       while (progress) {
         progress = false;
@@ -93,6 +98,7 @@ class LevelSolver {
             for (final idx in consumed) {
               if (activeOrphans[idx]) {
                 activeOrphans[idx] = false;
+                greedyClearedOrphans.add(idx);
                 dotHash ^= idx.hashCode;
               }
             }
@@ -107,7 +113,7 @@ class LevelSolver {
 
       final hash = ((arrowHash & 0xFFFFFFFF) << 32) | (dotHash & 0xFFFFFFFF);
       if (!visited.add(hash)) {
-        undoGreedy(greedyCleared);
+        undoGreedy(greedyCleared, greedyClearedOrphans);
         return false;
       }
       statesVisited++;
@@ -156,7 +162,7 @@ class LevelSolver {
         activeArrows[i] = true;
       }
 
-      undoGreedy(greedyCleared);
+      undoGreedy(greedyCleared, greedyClearedOrphans);
       return false;
     }
 

@@ -361,6 +361,15 @@ class _GameScreenState extends ConsumerState<GameScreen>
     _goToNextLevelInPlace();
   }
 
+  void _handlePlayAgain() {
+    Navigator.pop(context);
+    setState(() {
+      _showingComplete = false;
+      _showingGameOver = false;
+    });
+    _loadLevelAsync(widget.level);
+  }
+
   void _handleMenu() {
     Navigator.pop(context);
     Navigator.pushReplacement(
@@ -370,21 +379,26 @@ class _GameScreenState extends ConsumerState<GameScreen>
   }
 
   Future<void> _showLevelCompleteDialog(int stars) async {
+    final showConfetti = ref.read(progressRepositoryProvider).confettiEnabled;
     await showDialog(
       context: context,
       barrierDismissible: false,
       builder: (_) => Stack(
         children: [
-          const Positioned.fill(
-            child: IgnorePointer(
-              child: ConfettiCelebration(),
+          if (showConfetti)
+            const Positioned.fill(
+              child: IgnorePointer(
+                child: ConfettiCelebration(),
+              ),
             ),
-          ),
           _LevelCompleteDialog(
             level: _level,
             stars: stars,
             isRandom: widget.isRandom,
             onNextLevel: _handleNextLevel,
+            onPlayAgain: widget.isRandom && widget.randomSeed == null
+                ? _handlePlayAgain
+                : null,
             onMenu: _handleMenu,
           ),
         ],
@@ -426,6 +440,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
       builder: (_) => _GameOverDialog(
         level: _level,
         isTimeout: _isTimeoutState,
+        isDeadlocked: _gameState?.isDeadlocked ?? false,
         continueTime: continueTime,
         gameMode: widget.gameMode,
         score: _timeAttackScore,
@@ -469,13 +484,17 @@ class _GameScreenState extends ConsumerState<GameScreen>
     _shakeTimer?.cancel();
     _shakeOffset.dispose();
     _gameState?.removeListener(_onGameStateChanged);
+    AudioHapticHelper.dispose();
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.inactive) {
+        state == AppLifecycleState.detached) {
+      _isAppBackgrounded = true;
+      AudioHapticHelper.dispose();
+    } else if (state == AppLifecycleState.inactive) {
       _isAppBackgrounded = true;
     } else if (state == AppLifecycleState.resumed) {
       _isAppBackgrounded = false;
@@ -1025,6 +1044,7 @@ class _LevelCompleteDialog extends ConsumerWidget {
   final int stars;
   final bool isRandom;
   final VoidCallback onNextLevel;
+  final VoidCallback? onPlayAgain;
   final VoidCallback onMenu;
 
   const _LevelCompleteDialog({
@@ -1032,6 +1052,7 @@ class _LevelCompleteDialog extends ConsumerWidget {
     required this.stars,
     this.isRandom = false,
     required this.onNextLevel,
+    this.onPlayAgain,
     required this.onMenu,
   });
 
@@ -1149,6 +1170,13 @@ class _LevelCompleteDialog extends ConsumerWidget {
                 onTap: onNextLevel,
               ),
               const SizedBox(height: 10),
+            ] else if (onPlayAgain != null) ...[
+              _DialogButton(
+                label: l10n.playAgain,
+                icon: Icons.refresh_rounded,
+                onTap: onPlayAgain!,
+              ),
+              const SizedBox(height: 10),
             ],
             _DialogButton(
               label: l10n.home,
@@ -1180,6 +1208,7 @@ class _LevelCompleteDialog extends ConsumerWidget {
 class _GameOverDialog extends ConsumerWidget {
   final LevelModel level;
   final bool isTimeout;
+  final bool isDeadlocked;
   final int continueTime;
   final VoidCallback onContinue;
   final VoidCallback onRestart;
@@ -1190,6 +1219,7 @@ class _GameOverDialog extends ConsumerWidget {
   const _GameOverDialog({
     required this.level,
     this.isTimeout = false,
+    this.isDeadlocked = false,
     this.continueTime = 0,
     required this.onContinue,
     required this.onRestart,
@@ -1229,7 +1259,9 @@ class _GameOverDialog extends ConsumerWidget {
             Icon(
               isTimeAttack
                   ? Icons.timer_off_rounded
-                  : (isTimeout ? Icons.hourglass_top : Icons.heart_broken),
+                  : (isTimeout
+                      ? Icons.hourglass_top
+                      : (isDeadlocked ? Icons.block_rounded : Icons.heart_broken)),
               color: isTimeAttack
                   ? Colors.orangeAccent
                   : themeColors.accentColor,
@@ -1239,7 +1271,9 @@ class _GameOverDialog extends ConsumerWidget {
             Text(
               isTimeAttack
                   ? l10n.timesUp
-                  : (isTimeout ? l10n.outOfTime : l10n.outOfLives),
+                  : (isTimeout
+                      ? l10n.outOfTime
+                      : (isDeadlocked ? l10n.noMovesLeft : l10n.outOfLives)),
               style: TextStyle(
                 fontSize: 26,
                 fontWeight: FontWeight.w900,

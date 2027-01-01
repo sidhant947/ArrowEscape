@@ -158,6 +158,13 @@ class AppLocalizationsDe extends AppLocalizations {
       'Vibration bei Pfeiltipps, Zügen und Kollisionen';
 
   @override
+  String get prefSfxTitle => 'SOUNDEFFEKTE';
+
+  @override
+  String get prefSfxDesc =>
+      'Töne beim Entkommen, Blockieren und Abschließen von Leveln abspielen';
+
+  @override
   String get prefInfiniteLivesTitle => 'UNENDLICHE LEBEN';
 
   @override
@@ -170,6 +177,13 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String get prefTapAssistDesc =>
       'Tippen auf leere Felder nahe Pfeilen als Klicks werten';
+
+  @override
+  String get prefConfettiTitle => 'KONFETTI-FEIER';
+
+  @override
+  String get prefConfettiDesc =>
+      'Konfetti-Animation beim Abschließen eines Levels anzeigen';
 
   @override
   String get unlockThemeTitle => 'Designs & Skins freischalten';
@@ -346,6 +360,9 @@ class AppLocalizationsDe extends AppLocalizations {
   String get nextLevel => 'Nächstes Level';
 
   @override
+  String get playAgain => 'Nochmal spielen';
+
+  @override
   String get home => 'Hauptmenü';
 
   @override
@@ -359,6 +376,9 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get outOfLives => 'Keine Leben mehr!';
+
+  @override
+  String get noMovesLeft => 'Keine Züge mehr!';
 
   @override
   String timeAttackStats(int score, int level) {

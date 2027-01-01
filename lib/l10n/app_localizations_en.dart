@@ -156,6 +156,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get prefHapticsDesc => 'Vibrate on arrow taps, moves, and collisions';
 
   @override
+  String get prefSfxTitle => 'SOUND EFFECTS';
+
+  @override
+  String get prefSfxDesc =>
+      'Play sounds on arrow escapes, blocked paths, and level clears';
+
+  @override
   String get prefInfiniteLivesTitle => 'INFINITE LIVES';
 
   @override
@@ -168,6 +175,13 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get prefTapAssistDesc =>
       'Count taps on empty tiles near arrows as clicks';
+
+  @override
+  String get prefConfettiTitle => 'CELEBRATION CONFETTI';
+
+  @override
+  String get prefConfettiDesc =>
+      'Show confetti animation when completing a level';
 
   @override
   String get unlockThemeTitle => 'Unlock Theme & Skins';
@@ -344,6 +358,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get nextLevel => 'Next Level';
 
   @override
+  String get playAgain => 'Play Again';
+
+  @override
   String get home => 'Home';
 
   @override
@@ -357,6 +374,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get outOfLives => 'Out of Lives!';
+
+  @override
+  String get noMovesLeft => 'No Moves Left!';
 
   @override
   String timeAttackStats(int score, int level) {

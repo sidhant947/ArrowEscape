@@ -158,6 +158,7 @@ class GameState extends ChangeNotifier {
     } else {
       if (checkDeadlock()) {
         _isDeadlocked = true;
+        _isGameOver = true;
         onDeadlock?.call();
       }
     }

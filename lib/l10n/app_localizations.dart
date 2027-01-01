@@ -371,6 +371,18 @@ abstract class AppLocalizations {
   /// **'Vibrate on arrow taps, moves, and collisions'**
   String get prefHapticsDesc;
 
+  /// No description provided for @prefSfxTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'SOUND EFFECTS'**
+  String get prefSfxTitle;
+
+  /// No description provided for @prefSfxDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Play sounds on arrow escapes, blocked paths, and level clears'**
+  String get prefSfxDesc;
+
   /// No description provided for @prefInfiniteLivesTitle.
   ///
   /// In en, this message translates to:
@@ -394,6 +406,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Count taps on empty tiles near arrows as clicks'**
   String get prefTapAssistDesc;
+
+  /// No description provided for @prefConfettiTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'CELEBRATION CONFETTI'**
+  String get prefConfettiTitle;
+
+  /// No description provided for @prefConfettiDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Show confetti animation when completing a level'**
+  String get prefConfettiDesc;
 
   /// No description provided for @unlockThemeTitle.
   ///
@@ -701,6 +725,12 @@ abstract class AppLocalizations {
   /// **'Next Level'**
   String get nextLevel;
 
+  /// No description provided for @playAgain.
+  ///
+  /// In en, this message translates to:
+  /// **'Play Again'**
+  String get playAgain;
+
   /// No description provided for @home.
   ///
   /// In en, this message translates to:
@@ -730,6 +760,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Out of Lives!'**
   String get outOfLives;
+
+  /// No description provided for @noMovesLeft.
+  ///
+  /// In en, this message translates to:
+  /// **'No Moves Left!'**
+  String get noMovesLeft;
 
   /// No description provided for @timeAttackStats.
   ///

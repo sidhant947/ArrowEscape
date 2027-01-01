@@ -176,6 +176,16 @@ class SettingsScreen extends ConsumerWidget {
               ),
               const SizedBox(height: 14),
               _buildPreferenceTile(
+                title: l10n.prefSfxTitle,
+                description: l10n.prefSfxDesc,
+                value: progress.sfxEnabled,
+                onChanged: (_) =>
+                    ref.read(progressRepositoryProvider).toggleSfx(),
+                accentColor: themeColors.accentColor,
+                themeColors: themeColors,
+              ),
+              const SizedBox(height: 14),
+              _buildPreferenceTile(
                 title: l10n.prefInfiniteLivesTitle,
                 description: l10n.prefInfiniteLivesDesc,
                 value: progress.heartRemover,
@@ -191,6 +201,16 @@ class SettingsScreen extends ConsumerWidget {
                 value: progress.assistMode,
                 onChanged: (_) =>
                     ref.read(progressRepositoryProvider).toggleAssistMode(),
+                accentColor: themeColors.accentColor,
+                themeColors: themeColors,
+              ),
+              const SizedBox(height: 14),
+              _buildPreferenceTile(
+                title: l10n.prefConfettiTitle,
+                description: l10n.prefConfettiDesc,
+                value: progress.confettiEnabled,
+                onChanged: (_) =>
+                    ref.read(progressRepositoryProvider).toggleConfetti(),
                 accentColor: themeColors.accentColor,
                 themeColors: themeColors,
               ),

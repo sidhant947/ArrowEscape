@@ -65,7 +65,7 @@ enum MaskShape {
 }
 
 class LevelModel {
-  static const int currentVersion = 10;
+  static const int currentVersion = 11;
 
   final int levelNumber;
   final int gridSize;

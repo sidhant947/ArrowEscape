@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.0.17+18
+version: 1.0.18+19
 
 environment:
   sdk: ^3.12.2
@@ -46,6 +46,7 @@ dependencies:
 
   material_ui: any
   cupertino_ui: ^1.1.8
+  audioplayers: ^6.8.1
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -66,9 +67,16 @@ dev_dependencies:
 flutter:
   generate: true
 
-  # The following line ensures that the Material Icons font is
-  # included with your application, so that you can use the icons in
-  # the material Icons class.
+  assets:
+    - assets/sfx/arrow_whoosh_1.wav
+    - assets/sfx/arrow_whoosh_bright.wav
+    - assets/sfx/arrow_whoosh_deep.wav
+    - assets/sfx/arrow_whoosh_makoto.wav
+    - assets/sfx/arrow_whoosh_soft.wav
+    - assets/sfx/arrow_whoosh_airy.wav
+    - assets/sfx/level_clear.wav
+    - assets/sfx/path_blocked.wav
+
   uses-material-design: true
 
   # An image asset can refer to one or more resolution-specific "variants", see
